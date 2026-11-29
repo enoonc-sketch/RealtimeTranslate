@@ -51,8 +51,20 @@ def pump(sec, until=None):
 res = []
 def ok(n, c): print(("PASS " if c else "FAIL ") + n); res.append(bool(c))
 
-ok("standard build: no 离线 engine, but 离线语言包 button exists", "离线" not in app.engine.cget("values") and any(
-    str(w.cget("text")) == "离线语言包…" for f in r.winfo_children() for w in f.winfo_children() if hasattr(w, "cget") and "text" in w.keys()))
+app._open_more_tools_menu()
+_menu = app._more_tools_menu
+_menu_labels = []
+for _i in range((_menu.index("end") or -1) + 1):
+    try:
+        _menu_labels.append(_menu.entrycget(_i, "label"))
+    except Exception:
+        pass
+_menu.unpost()
+ok("standard build: no 离线 engine, but 离线语言包 entry exists in 更多工具 ▾",
+   "离线" not in app.engine.cget("values")
+   and any(str(w.cget("text")) == "更多工具 ▾" for f in r.winfo_children() for w in f.winfo_children()
+           if hasattr(w, "cget") and "text" in w.keys())
+   and "离线语言包…" in _menu_labels)
 # 1. 选「否」：什么都不发生
 app._show_offline_packs(); pump(0.2)
 ok("decline -> nothing downloaded/opened", asked and not getattr(app, "rt_win", None) and not ri.installed(dt._runtime_dir()))

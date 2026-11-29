@@ -41,17 +41,28 @@ ok("settings window exists, hidden at start", not sw.winfo_viewable())
 
 # 分类页
 tabs = [app.settings_nb.tab(i, "text") for i in range(app.settings_nb.index("end"))]
-ok("tabs: 常规/翻译/取词/历史/托盘/离线与网络/快捷键与关于",
-   tabs == ["常规", "翻译", "取词", "历史", "托盘", "离线与网络", "快捷键与关于"])
+ok("tabs: 常规/翻译/取词/离线与网络/历史/托盘/快捷键与关于",
+   tabs == ["常规", "翻译", "取词", "离线与网络", "历史", "托盘", "快捷键与关于"])
 ok("取词 tab holds scope + hover wait", any(w is app.scope_cb for w in walk(app.settings_tabs["grab"])))
 ok("翻译 tab has 合并断行", any("合并断行" in t for t in texts(app.settings_tabs["translate"])))
 ok("离线与网络 tab has 网络检查 / 离线语言包…",
    {"网络检查", "离线语言包…"} <= set(texts(app.settings_tabs["offline"])))
 ok("main window keeps a 高级设置… button", any(t == "高级设置…" for t in texts(app.root)))
 ok("main window no longer has 范围 combobox", app.scope_cb.winfo_toplevel() is sw)
-ok("main 离线语言包… button still on main window",
-   any(t == "离线语言包…" for f in app.root.winfo_children() for t in texts(f)
-       if f.winfo_toplevel() is app.root))
+# 新布局：「离线语言包…」已收进主窗口「更多工具 ▾」弹出菜单
+app._open_more_tools_menu()
+_menu = app._more_tools_menu
+_menu_labels = []
+for _i in range((_menu.index("end") or -1) + 1):
+    try:
+        _menu_labels.append(_menu.entrycget(_i, "label"))
+    except Exception:
+        pass
+_menu.unpost()
+ok("main 更多工具 ▾ menu holds 离线语言包…",
+   any(t == "更多工具 ▾" for f in app.root.winfo_children() for t in texts(f)
+       if f.winfo_toplevel() is app.root)
+   and "离线语言包…" in _menu_labels)
 
 # 打开 / 关闭 / 选页
 app.open_settings("grab")

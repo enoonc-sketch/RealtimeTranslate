@@ -217,7 +217,7 @@ ok("dict area hides for non-Google engine", not app.dict_frame.winfo_ismapped())
 app.engine.set("Google")
 
 # ---- 7. 语音输入：非 Windows 报不可用；按钮存在 ----
-ok("voice button exists", any(w.winfo_class() == "TButton" and w.cget("text") == "🎤 语音输入"
+ok("voice button exists", any(w.winfo_class() == "TButton" and w.cget("text") == "🎤 语音"
                               for w in walk(app.root) if w.winfo_toplevel() is app.root))
 app.start_voice_input()
 ok("voice on linux: windows-only status", "只在 Windows 上可用" in app.status.cget("text")
