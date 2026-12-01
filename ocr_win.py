@@ -221,7 +221,14 @@ def ocr_image(image_path, lang=None, timeout=20):
     if not IS_WIN:
         data = _backend_data(image_path, lang, timeout)
         return "\n".join(ln.get("text", "") for ln in data.get("lines", []) if ln.get("text"))
-    out, _ = _run_ps(image_path, lang=lang, timeout=timeout)
+    try:
+        out, _ = _run_ps(image_path, lang=lang, timeout=timeout)
+    except OcrError as e:
+        if ("繁忙" not in str(e) and "已被改动" not in str(e)
+                and ocr_backends and ocr_backends.available()):
+            data = _backend_data(image_path, lang, timeout)
+            return "\n".join(ln.get("text", "") for ln in data.get("lines", []) if ln.get("text"))
+        raise
     return out
 
 
@@ -244,7 +251,13 @@ def _ocr_json(image_path, lang, timeout):
     """
     if not IS_WIN:
         return _backend_data(image_path, lang, timeout)
-    out, _ = _run_ps(image_path, lang=lang, want_json=True, timeout=timeout)
+    try:
+        out, _ = _run_ps(image_path, lang=lang, want_json=True, timeout=timeout)
+    except OcrError as e:
+        if ("繁忙" not in str(e) and "已被改动" not in str(e)
+                and ocr_backends and ocr_backends.available()):
+            return _backend_data(image_path, lang, timeout)
+        raise
     if not out:
         return {}
     try:
@@ -302,7 +315,7 @@ def ocr_words(image_path, lang=None, timeout=20):
     return [w for w in words if w["text"]]
 
 
-_PUNCT = " \t\r\n.,;:!?\"'()[]{}<>«»“”‘’，。；：！？、（）【】《》「」『』…·—–-_/\\|*#@~`^"
+_PUNCT = " \t\r\n.,;:!?\"'()[]{}<>«»“”‘’，。；：！？、（）【】《》「」『』…·—–-/\\|*#@~`^"
 
 
 def clean_word(text):
@@ -359,8 +372,7 @@ def pick_word_at(words, px, py):
     else:
         best_d = None
         for i, w in enumerate(words):
-            cx, cy = w["x"] + w["w"] / 2.0, w["y"] + w["h"] / 2.0
-            dd = ((px - cx) ** 2 + (py - cy) ** 2) ** 0.5
+            dd = _rect_dist(w, px, py)
             if dd <= max(w["h"], 12) * 1.5 and (best_d is None or dd < best_d):
                 idx, best_d = i, dd
     if idx is None:

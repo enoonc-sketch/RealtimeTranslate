@@ -147,6 +147,7 @@ def pump(sec):
 
 
 # ---------------------------------------------------------------- 5. 与主程序联动
+pump(0.2)
 ok("pet created", app.pet is not None and not app.pet_error)
 ok("cute theme applied at start", dt.theme_colors(False)["bg"] == dt.THEME_CUTE["bg"])
 pet = app.pet

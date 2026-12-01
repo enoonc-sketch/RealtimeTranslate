@@ -59,7 +59,7 @@ for _ in range(8):      # 模拟健康的界面线程：每 0.1 秒打一次心�
 ok("watchdog stays silent while heartbeat is fresh", not os.path.exists(log) or os.path.getsize(log) == 0)
 # 停掉心跳：主线程假装卡死
 wd2 = dt.Watchdog(os.path.join(tmp, "watchdog2.log"), threshold=0.2, interval=0.05)
-wd2._last_beat = time.time() - 10   # 上一次心跳是很久以前
+wd2._last_beat = time.monotonic() - 10   # 上一次心跳是很久以前
 wd2.check_once()
 with open(os.path.join(tmp, "watchdog2.log"), encoding="utf-8") as f:
     body = f.read()
@@ -73,7 +73,7 @@ wd2.beat(); wd2.check_once()
 with open(os.path.join(tmp, "watchdog2.log"), encoding="utf-8") as f:
     body3 = f.read()
 ok("watchdog resets after heartbeat resumes", body3.count("WATCHDOG") == 1)
-wd2._last_beat = time.time() - 10; wd2.check_once()
+wd2._last_beat = time.monotonic() - 10; wd2.check_once()
 with open(os.path.join(tmp, "watchdog2.log"), encoding="utf-8") as f:
     body4 = f.read()
 ok("watchdog reports the next stall again", body4.count("WATCHDOG") == 2)
@@ -81,7 +81,7 @@ wd.stop(); wd2.stop()
 ok("app owns a running watchdog", getattr(app, "_watchdog", None) is not None
    and app._watchdog.running)
 ok("app poll keeps the watchdog heartbeat fresh",
-   time.time() - app._watchdog._last_beat < 2.0)
+   time.monotonic() - app._watchdog._last_beat < 2.0)
 
 # ---- 3. 整窗翻译按窗口记忆缓存 ----
 cache = dt.WindowShotCache(max_items=3)
