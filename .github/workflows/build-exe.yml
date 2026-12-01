@@ -27,11 +27,11 @@ jobs:
       - name: Install PyInstaller
         run: python -m pip install --disable-pip-version-check -r requirements-lock.txt
       - name: Write license secret
-        if: secrets.LICENSE_SECRET_PY != ''
         shell: pwsh
         env:
           LICENSE_SECRET_PY: ${{ secrets.LICENSE_SECRET_PY }}
-        run: Set-Content -Path license_secret.py -Value $env:LICENSE_SECRET_PY -Encoding utf8
+        run: |
+          if ($env:LICENSE_SECRET_PY) { Set-Content -Path license_secret.py -Value $env:LICENSE_SECRET_PY -Encoding utf8 }
       - name: Build exe
         env:
           PYTHONUTF8: "1"
