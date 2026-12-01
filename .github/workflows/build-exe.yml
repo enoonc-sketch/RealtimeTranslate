@@ -26,6 +26,12 @@ jobs:
         run: python -m py_compile desktop_translator.py tray_win32.py screen_win.py ocr_win.py ui_platform.py ocr_backends.py runtime_stdlib.py
       - name: Install PyInstaller
         run: python -m pip install --disable-pip-version-check -r requirements-lock.txt
+      - name: Write license secret
+        if: secrets.LICENSE_SECRET_PY != ''
+        shell: pwsh
+        env:
+          LICENSE_SECRET_PY: ${{ secrets.LICENSE_SECRET_PY }}
+        run: Set-Content -Path license_secret.py -Value $env:LICENSE_SECRET_PY -Encoding utf8
       - name: Build exe
         env:
           PYTHONUTF8: "1"
