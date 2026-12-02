@@ -10,27 +10,44 @@ CF_DIB = 8
 CF_DIBV5 = 17
 
 _BI_RGB = 0
+_BI_RLE8 = 1
+_BI_RLE4 = 2
 _BI_BITFIELDS = 3           # v2.15.8：Win 截图 / 浏览器 / 微信复制出的 32 位图基本都是这个
 _BI_ALPHABITFIELDS = 6
 _SUPPORTED_BIT_COUNTS = (8, 24, 32)
+MAX_IMAGE_BYTES = 30 * 1024 * 1024  # 单图上限 30 MB，防超大无压缩位图撑爆内存
 
 # BITMAPFILEHEADER：14 字节，"BM" + 文件大小 + 保留字 x2 + 像素数据偏移
 _FILE_HEADER = struct.Struct("<2sIHHI")
 _INFO_HEADER_MIN = 40  # BITMAPINFOHEADER 最小长度
 
 
+def _is_valid_png(data: bytes) -> bool:
+    """校验 PNG 基本完整性（魔数 + IHDR + IEND + 大小上限），损坏时允许降级到 CF_DIB。"""
+    if not data or len(data) < 33 or len(data) > MAX_IMAGE_BYTES:
+        return False
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return False
+    if data[12:16] != b"IHDR":
+        return False
+    if b"IEND" not in data[-64:]:
+        return False
+    return True
+
+
 def dib_to_bmp(dib: bytes) -> bytes:
-    """把剪贴板 CF_DIB 字节（BITMAPINFOHEADER + 调色板 + 像素）转成完整 .bmp。
+    """把剪贴板 CF_DIB / CF_DIBV5 字节（信息头 + 调色板 + 像素）转成完整 .bmp。
 
     输出 = BITMAPFILEHEADER + 原信息头 + 调色板（如有）+ 像素原样。
     保留原 DIB 的有符号高度（正数 = 自底向上，负数 = 自顶向下），
     不改像素顺序、不重排数据。
-
-    只支持 BI_RGB（compression == 0）的 8/24/32 位 DIB。
-    输入非法时抛 ValueError。
+    支持 BI_RGB（8/24/32 位）与 BI_BITFIELDS / BI_ALPHABITFIELDS（16/32 位）。
+    输入非法或超过 30 MB 时抛 ValueError。
     """
     if not isinstance(dib, (bytes, bytearray, memoryview)):
         raise ValueError("dib must be bytes-like, got %s" % type(dib).__name__)
+    if len(dib) > MAX_IMAGE_BYTES:
+        raise ValueError("图片过大（超过 30 MB 上限，当前 %.1f MB）" % (len(dib) / (1024 * 1024)))
     dib = bytes(dib)
     if len(dib) < 4:
         raise ValueError("DIB too short: %d bytes, need at least 4 for biSize" % len(dib))
@@ -42,9 +59,6 @@ def dib_to_bmp(dib: bytes) -> bytes:
     if len(dib) < header_size:
         raise ValueError("DIB truncated: header claims %d bytes, got %d"
                          % (header_size, len(dib)))
-    if len(dib) < _INFO_HEADER_MIN:
-        raise ValueError("DIB too short: %d bytes, need at least %d for BITMAPINFOHEADER"
-                         % (len(dib), _INFO_HEADER_MIN))
 
     (bi_size, width, height, planes, bit_count, compression,
      _size_image, _x_pels, _y_pels, clr_used,
@@ -52,6 +66,8 @@ def dib_to_bmp(dib: bytes) -> bytes:
 
     if planes != 1:
         raise ValueError("unsupported DIB planes: %d (need 1)" % planes)
+    if compression in (_BI_RLE8, _BI_RLE4):
+        raise ValueError("暂不支持 RLE 压缩位图（compression=%d），请先保存为 PNG 再拖入" % compression)
     bitfields = compression in (_BI_BITFIELDS, _BI_ALPHABITFIELDS)
     if bit_count not in _SUPPORTED_BIT_COUNTS and not (bitfields and bit_count == 16):
         raise ValueError("unsupported DIB bit depth: %d (need 8, 24 or 32)"
@@ -71,14 +87,17 @@ def dib_to_bmp(dib: bytes) -> bytes:
     else:
         palette_size = 0
     if bitfields and header_size == _INFO_HEADER_MIN:
-        # BITMAPINFOHEADER 之后紧跟 3（或 4）个 DWORD 颜色掩码；V4/V5 头里自带掩码，不用另算
+        # 40 字节 BITMAPINFOHEADER 之后紧跟 3（或 4）个 DWORD 颜色掩码；
+        # V4(108) / V5(124) 头里自带掩码，不重复计算偏移。
         palette_size += 16 if compression == _BI_ALPHABITFIELDS else 12
 
-    # 行宽按 4 字节对齐。
+    # 行宽按 4 字节对齐；使用 abs(height) 计算像素区大小，保留 info_header 中的原始符号。
     stride = ((width * bit_count + 31) // 32) * 4
     pixel_size = stride * abs(height)
 
     need = header_size + palette_size + pixel_size
+    if need > MAX_IMAGE_BYTES:
+        raise ValueError("图片过大（超过 30 MB 上限）")
     if len(dib) < need:
         raise ValueError(
             "DIB truncated: need %d bytes (header %d + palette %d + pixels %d), got %d"
@@ -181,7 +200,9 @@ def get_clipboard_image():
                 return None
             try:
                 size = kernel32.GlobalSize(handle)
-                return ctypes.string_at(ptr, size) if size else None
+                if not size or size > MAX_IMAGE_BYTES:
+                    return None
+                return ctypes.string_at(ptr, size)
             finally:
                 kernel32.GlobalUnlock(handle)
 
@@ -190,7 +211,8 @@ def get_clipboard_image():
         try:
             png_fmt = user32.RegisterClipboardFormatW("PNG")
             data = grab(png_fmt) if png_fmt else None
-            if data and data[:8] == b"\x89PNG\r\n\x1a\n":
+            # PNG 损坏 / 截断 / 超限时自动降级尝试 CF_DIB 与 CF_DIBV5
+            if _is_valid_png(data):
                 return ".png", data
             for fmt in (CF_DIB, CF_DIBV5):
                 dib = grab(fmt)

@@ -113,10 +113,12 @@ ok("H-04 apply_replace rejects non-hostname", pd.apply_replace(
 ok("H-04 apply_replace multi-pair (test compat)", pd.apply_replace(
     "https://pypi.org/a files.pythonhosted.org",
     "pypi.org=m1.cn;files.pythonhosted.org=m2.cn") == "https://m1.cn/a m2.cn")
-# 校验拦截已按用户决定去掉（2026-11-21）：http 链接也允许下载，不再拦截。
-ok("H-03 http non-loopback now allowed (user decision)", pd._url_ok("http://evil.cn/index.json"))
+# H-03 校验已恢复（2026-11-29，用户决定；2026-11-21 去掉校验的决定作废）：
+# http 链接默认不再允许下载，只有明确 opt-in（allow_http=True）或本机回环才放行。
+ok("H-03 http non-loopback rejected by default (restored)", not pd._url_ok("http://evil.cn/index.json"))
+ok("H-03 http non-loopback allowed only with explicit opt-in", pd._url_ok("http://evil.cn/index.json", allow_http=True))
 ok("H-03 https accepted", pd._url_ok("https://argos-net.com/x.argosmodel"))
-ok("H-03 http loopback accepted (local test server)", pd._url_ok("http://127.0.0.1:9/x"))
+ok("H-03 http loopback accepted (own machine)", pd._url_ok("http://127.0.0.1:9/x"))
 
 # download() 的哈希校验：本地 HTTP 服务器
 import http.server
@@ -138,9 +140,14 @@ srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = "http://127.0.0.1:%d/good.argosmodel" % srv.server_address[1]
 dest = os.path.join(TMP, "dl.argosmodel")
-# 哈希校验已按用户决定去掉（2026-11-21）：错哈希也不再拒绝，文件照常留下。
-pd.download(url, dest, expected_sha256="0" * 64)
-ok("H-03 download wrong hash no longer rejected (user decision)", os.path.isfile(dest))
+# H-03 校验已恢复（2026-11-29）：错哈希直接拒绝，文件不留、.part 也删掉。
+try:
+    pd.download(url, dest, expected_sha256="0" * 64)
+    ok("H-03 download wrong hash rejected (restored)", False)
+except oe.OfflineError as e:
+    ok("H-03 download wrong hash rejected (restored)",
+       not os.path.exists(dest) and not os.path.exists(dest + ".part")
+       and "SHA256" in str(e) and "换一个镜像" in str(e))
 good_sha = hashlib.sha256(open(os.path.join(TMP, "good.argosmodel"), "rb").read()).hexdigest()
 pd.download(url, dest, expected_sha256=good_sha)
 ok("H-03 download right hash accepted", os.path.isfile(dest))

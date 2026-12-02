@@ -32,10 +32,10 @@ dt.IS_WIN = True
 dt.screen_bounds = lambda: (0, 0, 1920, 1080)
 dt.cursor_is_ibeam_win = lambda: False
 word = {"v": "hello"}
-app._ocr_pick = lambda pos, scope, lang=None, bounds=None: (time.sleep(0.1), word["v"])[1]
+app._ocr_pick = lambda pos, scope, lang=None, bounds=None, mini_was_visible=None: (time.sleep(0.1), word["v"])[1]
 app.popup_cb.set(dt.POPUP_NAMES["mini"])
 app._on_popup_opt()
-cur = {"p": (500, 400)}
+cur = {"p": (500, 650)}
 app.root.winfo_pointerxy = lambda: cur["p"]
 app.hover_var.set(True)
 app.cfg["hover"] = True
@@ -57,17 +57,17 @@ def hover_at(pos, hold=0.95):
     pump(0.6)
 
 
-hover_at((500, 400))
+hover_at((500, 650))
 ok("首次悬停：小窗口弹出并显示译文", app.mini.alive() and app.mini.win.winfo_viewable()
    and app.mini.body.cget("text") == "译:hello")
 
-hover_at((510, 405))            # 挪 10px 再停在同一个词上 → 被去重
+hover_at((510, 655))            # 挪 10px 再停在同一个词上 → 被去重
 pump(dt.MiniWin.HIDE_TIMEOUT - 6.0 + 0.1 if dt.MiniWin.HIDE_TIMEOUT < 6 else 2.5)
 ok("同一个词再悬停：小窗口还在（不会凭空消失）", app.mini.alive() and app.mini.win.winfo_viewable()
    and app.mini.hidden_at is None)
 
 word["v"] = "world"
-hover_at((700, 400))
+hover_at((700, 650))
 ok("换一个词：小窗口换成新译文", app.mini.alive() and app.mini.body.cget("text") == "译:world")
 
 # 跟随循环只留一条

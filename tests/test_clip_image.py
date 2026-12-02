@@ -109,6 +109,32 @@ raises_valueerror("truncated pixel data raises ValueError",
 raises_valueerror("zero height raises ValueError",
                   dib_header(2, 0, 24))
 
+# --- v2.15.9 补全：CF_DIBV5 124 字节头（掩码已在头内，不重复加 12 字节）---
+_hdr5 = struct.pack("<IiiHHIIiiII", 124, 2, 2, 1, 32, 3, 0, 0, 0, 0, 0)
+_hdr5 = _hdr5 + struct.pack("<III", 0x00FF0000, 0x0000FF00, 0x000000FF) + b"\x00" * (124 - 40 - 12)
+_bf5 = ci.dib_to_bmp(_hdr5 + _pix32)
+ok("CF_DIBV5 124 字节头：像素偏移 14+124，不重复加掩码",
+   struct.unpack_from("<I", _bf5, 10)[0] == 14 + 124 and _bf5[-16:] == _pix32)
+
+# --- v2.15.9 补全：RLE 给中文友好提示、30 MB 上限、PNG 完整性校验 ---
+try:
+    ci.dib_to_bmp(dib_header(2, 2, 24, compression=1) + pixels_24)
+    ok("RLE raises ValueError with Chinese hint", False)
+except ValueError as e:
+    ok("RLE raises ValueError with Chinese hint",
+       "RLE" in str(e) and "PNG" in str(e))
+try:
+    ci.dib_to_bmp(b"\x00" * (30 * 1024 * 1024 + 1))
+    ok("over-30MB DIB raises ValueError", False)
+except ValueError as e:
+    ok("over-30MB DIB raises ValueError", "30 MB" in str(e))
+_good_png = (b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + b"\x00" * 13
+             + b"\x00\x00\x00\x00" + b"\x00\x00\x00\x00IEND" + b"\x00\x00\x00\x00")
+ok("_is_valid_png accepts a complete minimal PNG", ci._is_valid_png(_good_png))
+ok("_is_valid_png rejects truncated PNG",
+   not ci._is_valid_png(b"\x89PNG\r\n\x1a\n" + b"\x00" * 12))
+ok("_is_valid_png rejects non-PNG", not ci._is_valid_png(b"not a png" + b"\x00" * 40))
+
 # --- 取剪贴板：Linux 上返回 None，不抛错 ---
 try:
     got = ci.get_clipboard_dib()
