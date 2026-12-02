@@ -69,7 +69,7 @@ ok("combobox has 3 scopes", list(app.scope_cb["values"]) == ["单词", "整行",
 ok("minsize still fits options", app.root.minsize()[0] >= max(app._fit_rows[0].winfo_reqwidth(), app._fit_rows[1].winfo_reqwidth(), *[f.min_width() for f in app._flows]))
 
 calls = []
-app._ocr_pick = lambda pos, scope, lang=None, bounds=None: (calls.append((pos, scope, lang, bounds)), "HELLO %s" % scope)[1]
+app._ocr_pick = lambda pos, scope, lang=None, bounds=None, mini_was_visible=None, **kwargs: (calls.append((pos, scope, lang, bounds)), "HELLO %s" % scope)[1]
 app._hover_worker((100, 200), "line", "en", (0, 0, 1920, 1080))
 kind = app.q.get_nowait()
 ok("hover worker passes scope + lang + bounds + queues text",

@@ -101,10 +101,12 @@ set_popup("mini")
 app.mini_w_var.set(300); app.mini_h_var.set(100)
 app._on_mini_size()
 app.mini.show((200, 150), "head", "body text")
+app.mini._cancel_follow()
 app.root.update()
 ok("mini window uses configured size", app.mini.win.winfo_width() == 300 and app.mini.win.winfo_height() == 100)
 ok("mini placed right-below pointer", (app.mini.win.winfo_x(), app.mini.win.winfo_y()) == (216, 172))
 app.mini.win.winfo_pointerxy = lambda: (500, 400)
+app.mini._follow()
 app.root.update()
 time.sleep(0.12)
 app.root.update()
@@ -182,8 +184,8 @@ app.bubble.close()
 app.open_settings("grab")
 app.root.update()
 lbl = [w for w in walk(app.settings_win) if w.winfo_class() in ("TLabel", "TCheckbutton") and w.winfo_ismapped()][0]
-ok("hover over the settings window's labels/checks is not blocked",
-   app._hover_blocked((lbl.winfo_rootx() + 3, lbl.winfo_rooty() + 3)) is False)
+ok("hover over the settings window's labels/checks is blocked",
+   app._hover_blocked((lbl.winfo_rootx() + 3, lbl.winfo_rooty() + 3)) is True)
 app.close_settings()
 
 # OCR 放大：单词 / 整行放 2 倍，整段不放大；坐标按倍数换算

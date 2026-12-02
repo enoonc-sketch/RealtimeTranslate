@@ -10,6 +10,7 @@ desktop_translator.MUTEX_NAME 及 installer.iss 的 AppMutex 保持一致。
 import os
 import sys
 import tempfile
+import time
 
 # 与 desktop_translator.MUTEX_NAME、installer.iss AppMutex 保持一致，勿改。
 DEFAULT_MUTEX_NAME = "RealtimeTranslate_SingleInstance"
@@ -17,6 +18,8 @@ DEFAULT_WINDOW_TITLE = "实时翻译"
 _FALLBACK_WINDOW_TITLE = "RealtimeTranslate"
 ERROR_ALREADY_EXISTS = 183
 SW_RESTORE = 9
+_WAIT_WINDOW_RETRIES = 10
+_WAIT_WINDOW_INTERVAL = 0.3
 
 
 def _default_lock_path():
@@ -55,12 +58,17 @@ class SingleInstance:
             if handle:
                 kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
                 kernel32.CloseHandle(handle)
-            # 已有实例：先确认它真的是本程序（M-02）—— 互斥体名是固定字符串，
-            # 别的程序也能抢先创建；找不到已验证的窗口就当它已失效，fail-open 启动，
-            # 不让一个同名互斥体把本程序永久挡在门外。
+            # 已有实例：先轮询等待对方建出主窗口（最多 3 秒），并做 M-02 进程校验；
+            # 若仍找不到窗口，再查是否真有 RealtimeTranslate.exe 在跑：
+            # 有则说明对方仍在启动/隐藏，直接退出；没有则当陈旧互斥体失效，fail-open 启动。
             try:
-                if _find_existing_window() is not None:
-                    bring_existing_to_front()
+                for attempt in range(_WAIT_WINDOW_RETRIES):
+                    if _find_existing_window() is not None:
+                        bring_existing_to_front()
+                        return False
+                    if attempt + 1 < _WAIT_WINDOW_RETRIES:
+                        time.sleep(_WAIT_WINDOW_INTERVAL)
+                if _has_other_own_process():
                     return False
             except Exception:
                 pass
@@ -217,6 +225,67 @@ def _find_existing_window():
 
 # M-02：按标题找到的窗口，只有进程映像名是这三个之一才认是本程序。
 _OWN_PROCESS_NAMES = ("realtimetranslate.exe", "python.exe", "pythonw.exe")
+
+
+def _has_other_own_process():
+    """Windows：通过 Toolhelp 快照检查是否仍有除本进程外的 RealtimeTranslate.exe 在跑。
+
+    用于在互斥体已存在但 3 秒内未找到窗口时兜底区分「第一实例仍在启动/隐藏」
+    与「陈旧互斥体」。任何异常返回 False（保证 fail-open）。
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        TH32CS_SNAPPROCESS = 0x00000002
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", wintypes.LONG),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", ctypes.c_wchar * 260),
+            ]
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+        kernel32.Process32FirstW.restype = wintypes.BOOL
+        kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+        kernel32.Process32NextW.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == INVALID_HANDLE_VALUE:
+            return False
+        my_pid = os.getpid()
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            if not kernel32.Process32FirstW(snap, ctypes.byref(entry)):
+                return False
+            while True:
+                if (entry.th32ProcessID != my_pid
+                        and os.path.basename(entry.szExeFile).lower() == "realtimetranslate.exe"):
+                    return True
+                if not kernel32.Process32NextW(snap, ctypes.byref(entry)):
+                    break
+            return False
+        finally:
+            kernel32.CloseHandle(snap)
+    except Exception:
+        return False
 
 
 def bring_existing_to_front():

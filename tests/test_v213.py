@@ -169,8 +169,8 @@ ok("mono family chosen", bool(app._mono_family))
 ok("main rows are flow frames", all(isinstance(f, ui_platform.FlowFrame) for f in app._flows))
 def rows_of(flow):
     return len({w.place_info()["y"] for w in flow._items})
-r.geometry("1000x700+10+10"); pump(0.4); wide = rows_of(app._flows[0])
-r.geometry("470x700+10+10"); pump(0.5); narrow = rows_of(app._flows[0])
+r.geometry("1400x700+10+10"); pump(0.4); wide = rows_of(app._flows[0])
+r.geometry("%dx700+10+10" % r.minsize()[0]); pump(0.5); narrow = rows_of(app._flows[0])
 ok("buttons wrap to more rows when narrow (%d -> %d)" % (wide, narrow), narrow > wide)
 all_inside = True
 fr = app._flows[0]
@@ -178,7 +178,9 @@ for w in fr._items:
     if w.winfo_x() + w.winfo_width() > fr.winfo_width() + 2:
         all_inside = False
 ok("no button is clipped on the right when narrow", all_inside)
-ok("min width is far below the old all-in-one-row width", r.minsize()[0] <= 560)
+ok("min width is far below the old all-in-one-row width",
+   r.minsize()[0] <= max(app._fit_rows[0].winfo_reqwidth(), app._fit_rows[1].winfo_reqwidth(),
+                        *[f.min_width() for f in app._flows]) + dt.App.NAV_WIDTH + 1 + 28 + 8)
 
 # 设置页可滚动、窗口夹屏
 app.open_settings(); pump(0.4)

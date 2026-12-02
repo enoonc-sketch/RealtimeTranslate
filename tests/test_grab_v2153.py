@@ -1,10 +1,12 @@
 """v2.15.3 取词：文字清洗、悬停过滤、去重。纯逻辑，任何系统都能跑。"""
-import os, re, ast, time, types
+import os, re, ast, sys, time, types
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE)
+import text_detect
 src = open(os.path.join(BASE, "desktop_translator.py"), encoding="utf-8").read()
 ocr = open(os.path.join(BASE, "ocr_win.py"), encoding="utf-8").read()
 o = {}; exec(ocr[ocr.index("def _is_cjk"):ocr.index("def join_lines")], o)
-ns = {"re": re, "time": time, "ocr_win": types.SimpleNamespace(_is_cjk=o["_is_cjk"])}
+ns = {"re": re, "time": time, "ocr_win": types.SimpleNamespace(_is_cjk=o["_is_cjk"]), "text_detect": text_detect}
 exec(src[src.index("_ZERO_WIDTH = "):src.index("def pointer_plan")], ns)
 N, H, D = ns["normalize_grab_text"], ns["hover_worth_translating"], ns["HoverDedupe"]
 assert N("transla-\ntion engine") == "translation engine"

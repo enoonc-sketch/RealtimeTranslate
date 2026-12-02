@@ -99,7 +99,7 @@ ok("auto_copy off: clipboard untouched", r.clipboard_get() == "SENTINEL")
 
 # ---- 4. 朗读按钮：存在；Linux 上点只报状态，不崩 ----
 ok("speak buttons exist", len(buttons_with("🔊 原文")) == 1 and len(buttons_with("🔊 译文")) == 1)
-ok("copy source button exists", len(buttons_with("复制原文")) == 1)
+ok("copy source button exists", len(buttons_with("复制")) == 1)
 app._set_src("hello speak")
 app.pairs = [("hello speak", "你好朗读")]
 app.render()
