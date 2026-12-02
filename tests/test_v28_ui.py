@@ -46,8 +46,8 @@ app = dt.App()
 app.root.update()
 sw = app.settings_win
 
-ok("main window has 粘贴图片翻译 button",
-   any(t == "粘贴图片翻译" for t in texts(app.root)))
+ok("main window has 粘贴图片 button",
+   any(t == "粘贴图片" for t in texts(app.root)))
 ok("settings general tab has 导出设置… / 导入设置…",
    {"导出设置…", "导入设置…"} <= set(texts(app.settings_tabs["general"])))
 ok("settings translate tab has glossary 导入… / 导出…",

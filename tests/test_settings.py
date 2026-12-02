@@ -41,34 +41,28 @@ ok("settings window exists, hidden at start", not sw.winfo_viewable())
 
 # 分类页
 tabs = [app.settings_nb.tab(i, "text") for i in range(app.settings_nb.index("end"))]
-ok("tabs: 常规/翻译/取词/网络与快捷键 (v2.15.6 merged)",
-   tabs == ["常规", "翻译", "取词", "网络与快捷键"])
-ok("old tab keys still resolve to merged pages",
-   app.settings_tabs["tray"] is app.settings_tabs["general"] and
-   app.settings_tabs["history"] is app.settings_tabs["translate"] and
-   app.settings_tabs["offline"] is app.settings_tabs["about"] is app.settings_tabs["system"])
+ok("tabs: 常规/翻译/取词/离线与网络/历史/托盘/快捷键与关于",
+   tabs == ["常规", "翻译", "取词", "离线与网络", "历史", "托盘", "快捷键与关于"])
 ok("取词 tab holds scope + hover wait", any(w is app.scope_cb for w in walk(app.settings_tabs["grab"])))
 ok("翻译 tab has 合并断行", any("合并断行" in t for t in texts(app.settings_tabs["translate"])))
 ok("离线与网络 tab has 网络检查 / 离线语言包…",
    {"网络检查", "离线语言包…"} <= set(texts(app.settings_tabs["offline"])))
-ok("main window keeps a 高级设置… button", any(t == "高级设置…" for t in texts(app.root)))
-ok("main window no longer has 范围 combobox", app.scope_cb.winfo_toplevel() is sw)
-ok("main 离线语言包… button still on main window",
-   any(t == "离线语言包…" for f in app.root.winfo_children() for t in texts(f)
-       if f.winfo_toplevel() is app.root))
-
-# v2.15.6：翻译工具默认收起，可展开 / 收起
-ok("tools hidden by default", not app.tools_frame.winfo_manager())
-app.toggle_tools(); app.root.update()
-ok("tools shown after toggle", app.tools_frame.winfo_manager() == "pack" and app.cfg["tools_open"] is True)
-app.toggle_tools(); app.root.update()
-ok("tools hidden again", not app.tools_frame.winfo_manager() and app.cfg["tools_open"] is False)
-
-# v2.15.6：常用勾选区精简
-main_checks = [str(w.cget("text")) for w in walk(app.root)
-               if w.winfo_class() == "TCheckbutton" and w.winfo_toplevel() is app.root]
-ok("main checks trimmed to 6", main_checks == ["窗口置顶", "监听剪贴板", "双语对照", "显示原文", "指针取词", "悬停取词"])
-ok("moved options still in settings", any("中英智能互译" in t for t in texts(app.settings_tabs["translate"])))
+ok("nav has 设置 item, no 高级设置… button in main window", "设置" in [app.nav_buttons[k].cget("text") for k, _ in dt.App.NAV_ITEMS] and not any(t == "高级设置…" for t in texts(app.root)))
+ok("settings is embedded: scope_cb toplevel is app.root, settings_win is not a Toplevel", app.scope_cb.winfo_toplevel() is app.root and not isinstance(app.settings_win, dt.tk.Toplevel))
+# 新布局：「离线语言包…」已收进主窗口「更多工具 ▾」弹出菜单
+app._open_more_tools_menu()
+_menu = app._more_tools_menu
+_menu_labels = []
+for _i in range((_menu.index("end") or -1) + 1):
+    try:
+        _menu_labels.append(_menu.entrycget(_i, "label"))
+    except Exception:
+        pass
+_menu.unpost()
+ok("main 更多工具 ▾ menu holds 离线语言包…",
+   any(t == "更多工具 ▾" for f in app.root.winfo_children() for t in texts(f)
+       if f.winfo_toplevel() is app.root)
+   and "离线语言包…" in _menu_labels)
 
 # 打开 / 关闭 / 选页
 app.open_settings("grab")
@@ -144,8 +138,8 @@ app._reset_settings()
 ok("reset cancelled -> unchanged", app.top_var.get() is False)
 
 # 主窗口和设置窗口共用变量：同一个变量绑了两处控件
-ok("shared var: 窗口置顶 in main and in settings",
-   sum(1 for w in walk(app.root) if "variable" in w.keys() and str(w.cget("variable")) == str(app.top_var)) >= 2)
+ok("shared var: 窗口置顶 only in settings view now",
+   sum(1 for w in walk(app.root) if "variable" in w.keys() and str(w.cget("variable")) == str(app.top_var)) == 1)
 
 # 配置校验：坏值回落
 cfg = dt.App._load_cfg()

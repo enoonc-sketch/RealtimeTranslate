@@ -1,4 +1,5 @@
-"""单实例守卫：Linux 上用 fcntl 锁文件；失败时 fail-open。"""
+"""单实例守卫：Linux 上用 fcntl 锁文件；Windows 互斥体 + 窗口轮询/进程兜底；失败时 fail-open。"""
+import ctypes
 import os
 import sys
 import tempfile
@@ -95,6 +96,108 @@ try:
 except Exception as e:
     print("  got %s: %s" % (type(e).__name__, e))
     ok("bring_existing_to_front() on Linux returns False", False)
+
+
+# ---- Windows 路径回归测试（通过桩模拟，Linux 沙箱可直接跑） ----
+class _FakeFn:
+    def __init__(self, fn):
+        self._fn = fn
+        self.argtypes = None
+        self.restype = None
+
+    def __call__(self, *args):
+        return self._fn(*args)
+
+
+class _FakeKernel32:
+    def __init__(self, mutex_state):
+        self._state = mutex_state
+        self.closed = []
+        self.CreateMutexW = _FakeFn(self._create_mutex)
+        self.CloseHandle = _FakeFn(self._close_handle)
+
+    def _create_mutex(self, _sa, _init, name):
+        if name in self._state["held"]:
+            self._state["last_error"] = si.ERROR_ALREADY_EXISTS
+            return 9001
+        self._state["held"].add(name)
+        self._state["last_error"] = 0
+        return 1001
+
+    def _close_handle(self, handle):
+        self.closed.append(handle)
+        return True
+
+
+_orig_platform = sys.platform
+_orig_windll = getattr(ctypes, "WinDLL", None)
+_orig_last_err = getattr(ctypes, "get_last_error", None)
+_orig_find_win = si._find_existing_window
+_orig_bring = si.bring_existing_to_front
+_orig_has_proc = si._has_other_own_process
+_orig_retries = si._WAIT_WINDOW_RETRIES
+_orig_interval = si._WAIT_WINDOW_INTERVAL
+
+try:
+    mutex_state = {"held": set(), "last_error": 0}
+    fake_k32 = _FakeKernel32(mutex_state)
+    sys.platform = "win32"
+    ctypes.WinDLL = lambda name, use_last_error=False: fake_k32
+    ctypes.get_last_error = lambda: mutex_state["last_error"]
+    si._WAIT_WINDOW_RETRIES = 4
+    si._WAIT_WINDOW_INTERVAL = 0.01
+
+    # 1) 竞态：第一实例占住互斥体，主窗口延迟 2 次轮询后才建出 → 第二实例返回 False 并唤起
+    mutex_state["held"].add(si.DEFAULT_MUTEX_NAME)
+    find_calls = {"n": 0}
+    brought = {"n": 0}
+
+    def _delayed_window():
+        find_calls["n"] += 1
+        return 0x1234 if find_calls["n"] >= 3 else None
+
+    si._find_existing_window = _delayed_window
+    si.bring_existing_to_front = lambda: (brought.__setitem__("n", brought["n"] + 1), True)[1]
+    si._has_other_own_process = lambda: False
+
+    w_race = si.SingleInstance()
+    ok("win32 race: delayed window still blocks second instance",
+       w_race.acquire() is False and find_calls["n"] == 3 and brought["n"] == 1)
+
+    # 2) 互斥体存在、轮询超时无窗口，但存在 RealtimeTranslate.exe 进程 → 返回 False（不开第二实例）
+    find_calls["n"] = 0
+    brought["n"] = 0
+    si._find_existing_window = lambda: (find_calls.__setitem__("n", find_calls["n"] + 1), None)[1]
+    si._has_other_own_process = lambda: True
+
+    w_proc = si.SingleInstance()
+    ok("win32 process fallback: blocks second instance when exe process alive",
+       w_proc.acquire() is False and find_calls["n"] == si._WAIT_WINDOW_RETRIES and brought["n"] == 0)
+
+    # 3) 互斥体存在、无窗口且无对应进程 → fail-open 返回 True
+    find_calls["n"] = 0
+    si._has_other_own_process = lambda: False
+
+    w_stale = si.SingleInstance()
+    ok("win32 stale mutex: fail-open returns True when no window and no process",
+       w_stale.acquire() is True and find_calls["n"] == si._WAIT_WINDOW_RETRIES)
+finally:
+    sys.platform = _orig_platform
+    if _orig_windll is None:
+        if hasattr(ctypes, "WinDLL"):
+            delattr(ctypes, "WinDLL")
+    else:
+        ctypes.WinDLL = _orig_windll
+    if _orig_last_err is None:
+        if hasattr(ctypes, "get_last_error"):
+            delattr(ctypes, "get_last_error")
+    else:
+        ctypes.get_last_error = _orig_last_err
+    si._find_existing_window = _orig_find_win
+    si.bring_existing_to_front = _orig_bring
+    si._has_other_own_process = _orig_has_proc
+    si._WAIT_WINDOW_RETRIES = _orig_retries
+    si._WAIT_WINDOW_INTERVAL = _orig_interval
 
 print("ALL OK" if all(res) else "FAILED")
 sys.exit(0 if all(res) else 1)

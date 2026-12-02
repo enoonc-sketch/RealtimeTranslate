@@ -267,7 +267,7 @@ CLOSE_NAMES = {"tray": "隐藏到托盘", "taskbar": "最小化到任务栏", "q
 CLOSE_CODES = {v: k for k, v in CLOSE_NAMES.items()}
 MINIMIZE_NAMES = {"taskbar": "留在任务栏", "tray": "收进托盘"}        # 点窗口 – 最小化时（v2.10）
 MINIMIZE_CODES = {v: k for k, v in MINIMIZE_NAMES.items()}
-__version__ = "2.15.6"
+__version__ = "2.15.9"
 APP_TITLE = "实时翻译"
 RUN_VALUE = "RealtimeTranslate"
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -597,6 +597,56 @@ def theme_colors(dark):
     return dict(THEME_CUTE if _CUTE else THEME_LIGHT)
 
 
+# ---------------------------------------------------------------- 彩色视觉色板（主窗口 / MiniWin / 徽标 / 设置 / 5 状态）
+COLOR_PALETTE = {
+    "light": {
+        # 主窗口（晴空蓝）
+        "main_accent": "#1D4ED8", "main_tint": "#EFF6FF", "main_border": "#BFDBFE",
+        # MiniWin 悬浮小窗（暖琥珀）
+        "mini_accent": "#F59E0B", "mini_bg": "#FFFBEB", "mini_border": "#F59E0B",
+        "mini_head": "#B45309", "mini_fg": "#1F2937", "mini_foot": "#92400E",
+        # 打字检测胶囊徽标
+        "badge_on_bg": "#ECFDF5", "badge_on_fg": "#047857", "badge_on_bd": "#34D399",
+        "badge_trial_bg": "#F5F3FF", "badge_trial_fg": "#6D28D9", "badge_trial_bd": "#A78BFA",
+        "badge_off_bg": "#F1F5F9", "badge_off_fg": "#475569", "badge_off_bd": "#CBD5E1",
+        # 设置面板（靛蓝紫）
+        "settings_accent": "#4338CA", "settings_tint": "#EEF2FF", "settings_border": "#C7D2FE",
+        # 五大语义状态色
+        "st_normal": "#5b6676",
+        "st_translating": "#0369A1",
+        "st_success": "#15803D",
+        "st_error": "#B91C1C",
+        "st_offline": "#C2410C",
+        "st_trial": "#6D28D9",
+    },
+    "dark": {
+        # 主窗口（晴空蓝）
+        "main_accent": "#60A5FA", "main_tint": "#1E293B", "main_border": "#334155",
+        # MiniWin 悬浮小窗（暖琥珀）
+        "mini_accent": "#D97706", "mini_bg": "#292524", "mini_border": "#D97706",
+        "mini_head": "#FBBF24", "mini_fg": "#F5F5F7", "mini_foot": "#FCD34D",
+        # 打字检测胶囊徽标
+        "badge_on_bg": "#064E3B", "badge_on_fg": "#6EE7B7", "badge_on_bd": "#10B981",
+        "badge_trial_bg": "#2E1065", "badge_trial_fg": "#C4B5FD", "badge_trial_bd": "#8B5CF6",
+        "badge_off_bg": "#334155", "badge_off_fg": "#CBD5E1", "badge_off_bd": "#475569",
+        # 设置面板（靛蓝紫）
+        "settings_accent": "#818CF8", "settings_tint": "#1E1B4B", "settings_border": "#3730A3",
+        # 五大语义状态色
+        "st_normal": "#a1a1a6",
+        "st_translating": "#38BDF8",
+        "st_success": "#4ADE80",
+        "st_error": "#F87171",
+        "st_offline": "#FB923C",
+        "st_trial": "#C4B5FD",
+    },
+}
+
+
+def color_palette(dark=False):
+    """返回当前深/浅色模式下的彩色视觉色板。"""
+    return dict(COLOR_PALETTE["dark" if dark else "light"])
+
+
 def _lum(hexcolor):
     hexcolor = hexcolor.lstrip("#")
     r, g, b = (int(hexcolor[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
@@ -751,15 +801,19 @@ def parse_dict(data):
     - data[1]：词典，形如 [["noun", ["释义1", "释义2"], ...],
       ["verb", [...], ...]]，每项第 0 个是词性、第 1 个是释义列表；
     - data[0] 每句的第 3 个元素：transliteration（拼音/罗马音），
-      只有响应里真有这个字段才取，绝不自己编拼音。
-    解析不到就返回空 entries / 空 translit，调用方整块隐藏，不报错。
-    返回 {"entries": [{"pos": 词性, "meanings": [释义...]}], "translit": str}。
+      只有响应里真有这个字段才取，绝不自己编拼音；
+    - data[13]（dt=ex 时携带）：例句，形如 [[["<b>word</b> in context.", None, ...], ...]]；
+      若未携带再看 data[12]（dt=md 时词义附带例句）。当前 g_translate_full 仅带 dt=t，
+      端点实际不返回例句，examples 平时为空列表，绝不编造例句。
+    解析不到或异常时返回空列表 / 空串，调用方按节隐藏，不抛错。
+    返回 {"entries": [{"pos": 词性, "meanings": [释义...]}], "translit": str,
+          "examples": [{"src": 原文例句, "dst": 译文或空串}]}。
     做法参考了 ScreenLookup（github.com/chaixshot/ScreenLookup，MIT）：
     点词看词性与多义项——只借鉴功能思路，解析代码是自己写的。
     """
-    entries, translit = [], ""
+    entries, translit, examples = [], "", []
     if not isinstance(data, list):
-        return {"entries": entries, "translit": translit}
+        return {"entries": entries, "translit": translit, "examples": examples}
     try:
         for seg in (data[0] or []):
             if isinstance(seg, list) and len(seg) > 3 and isinstance(seg[3], str) and seg[3].strip():
@@ -770,25 +824,57 @@ def parse_dict(data):
     except Exception:
         pass
     try:
-        for item in (data[1] or []):
-            if not isinstance(item, list) or len(item) < 2:
-                continue
-            pos = item[0] if isinstance(item[0], str) else ""
-            meanings = []
-            for m in (item[1] or []):
-                if isinstance(m, str) and m.strip():
-                    meanings.append(m.strip())
-                elif isinstance(m, list):
-                    for x in m:
-                        if isinstance(x, str) and x.strip():
-                            meanings.append(x.strip())
-            if pos and meanings:
-                entries.append({"pos": pos, "meanings": meanings[:8]})
-            if len(entries) >= 6:
-                break
+        if len(data) > 1:
+            for item in (data[1] or []):
+                if not isinstance(item, list) or len(item) < 2:
+                    continue
+                pos = item[0] if isinstance(item[0], str) else ""
+                meanings = []
+                for m in (item[1] or []):
+                    if isinstance(m, str) and m.strip():
+                        meanings.append(m.strip())
+                    elif isinstance(m, list):
+                        for x in m:
+                            if isinstance(x, str) and x.strip():
+                                meanings.append(x.strip())
+                if pos and meanings:
+                    entries.append({"pos": pos, "meanings": meanings[:8]})
+                if len(entries) >= 6:
+                    break
     except Exception:
         pass
-    return {"entries": entries, "translit": translit}
+    try:
+        seen_ex = set()
+        if len(data) > 13 and isinstance(data[13], list) and data[13]:
+            ex_rows = data[13][0] if isinstance(data[13][0], list) else []
+            for row in ex_rows:
+                if not isinstance(row, list) or not row or not isinstance(row[0], str):
+                    continue
+                src_ex = re.sub(r"</?b>", "", row[0], flags=re.IGNORECASE).strip()
+                dst_ex = (re.sub(r"</?b>", "", row[1], flags=re.IGNORECASE).strip()
+                          if len(row) > 1 and isinstance(row[1], str) else "")
+                if src_ex and src_ex not in seen_ex:
+                    seen_ex.add(src_ex)
+                    examples.append({"src": src_ex, "dst": dst_ex})
+                    if len(examples) >= 5:
+                        break
+        if not examples and len(data) > 12 and isinstance(data[12], list):
+            for blk in data[12]:
+                if not isinstance(blk, list) or len(blk) < 2 or not isinstance(blk[1], list):
+                    continue
+                for d in blk[1]:
+                    if isinstance(d, list) and len(d) > 2 and isinstance(d[2], str) and d[2].strip():
+                        src_ex = re.sub(r"</?b>", "", d[2], flags=re.IGNORECASE).strip()
+                        if src_ex and src_ex not in seen_ex:
+                            seen_ex.add(src_ex)
+                            examples.append({"src": src_ex, "dst": ""})
+                            if len(examples) >= 5:
+                                break
+                if len(examples) >= 5:
+                    break
+    except Exception:
+        examples = []
+    return {"entries": entries, "translit": translit, "examples": examples}
 
 
 def is_dict_candidate(text):
@@ -825,34 +911,128 @@ def replace_decision(is_win, same_hwnd, is_terminal):
 class HoverCache:
     """悬停取词的 OCR 结果缓存（纯逻辑，便于测试）。
 
-    指针静止时悬停每 100ms 检查一次，但 OCR 不该每次都重跑：
-    同一个范围 + 同一个 8px 位置格 + 2 秒内，直接用上次的 OCR 结果。
-    指针移出格子、换了范围、超过 2 秒都算失效。缓存的是 OCR 认出的
-    词（也可能是 None——该位置没认出字，2 秒内也不再重跑）。
+    升级点：
+    1) OrderedDict LRU + 最大容量上限，避免长驻后台字典无限增长；
+    2) 支持可选 pixel_hash：同一 8px 格子内若页面滚动导致像素变化，立即判失效，
+       不传 pixel_hash 时完全兼容旧调用与单测。
     """
     _MISS = object()
 
-    def __init__(self, ttl=2.0, bucket=8):
-        self.ttl, self.bucket = ttl, bucket
-        self._store = {}
+    def __init__(self, ttl=2.0, bucket=8, max_items=128):
+        self.ttl, self.bucket, self.max_items = ttl, bucket, max_items
+        self._store = collections.OrderedDict()
 
     def _key(self, pos, scope):
         return (scope, int(pos[0]) // self.bucket, int(pos[1]) // self.bucket)
 
-    def get(self, pos, scope, now=None):
+    def get(self, pos, scope, now=None, pixel_hash=None):
         now = time.time() if now is None else now
-        ent = self._store.get(self._key(pos, scope))
+        k = self._key(pos, scope)
+        ent = self._store.get(k)
         if ent is None or now - ent[0] > self.ttl:
+            if ent is not None:
+                self._store.pop(k, None)
             return self._MISS, None
+        if pixel_hash is not None and len(ent) >= 3 and ent[2] is not None and ent[2] != pixel_hash:
+            self._store.pop(k, None)
+            return self._MISS, None
+        self._store.move_to_end(k)
         return True, ent[1]
 
-    def put(self, pos, scope, value, now=None):
+    def put(self, pos, scope, value, now=None, pixel_hash=None):
         now = time.time() if now is None else now
-        self._store[self._key(pos, scope)] = (now, value)
+        k = self._key(pos, scope)
+        self._store[k] = (now, value, pixel_hash)
+        self._store.move_to_end(k)
+        while len(self._store) > self.max_items:
+            self._store.popitem(last=False)
 
     def clear(self):
         self._store.clear()
 
+
+class HoverRegionCache:
+    """悬停 OCR 区域级空间复用缓存（LRU，默认 8 块、TTL 6 秒）。
+
+    单次 OCR 识别 420×110（或整行）区域后保留全部 words/lines 坐标与区域像素 CRC32；
+    指针在同一静态区域内移到邻近单词时，比对像素 CRC32 一致则直接内存取词，
+    零 PowerShell 启动开销；页面滚动像素变化则自动穿透重跑。
+    """
+
+    def __init__(self, ttl=6.0, max_items=8):
+        self.ttl = ttl
+        self.max_items = max_items
+        self._items = collections.OrderedDict()  # key -> dict
+
+    def find_covering(self, pos, scope, lang, now=None):
+        """查找覆盖 pos（且距裁剪边缘保留安全边距）的未过期缓存条目。"""
+        now = time.time() if now is None else now
+        px, py = int(pos[0]), int(pos[1])
+        margin = 40 if scope == "paragraph" else 20
+        expired = []
+        hit = None
+        for k, ent in reversed(self._items.items()):
+            if now - ent["ts"] > self.ttl:
+                expired.append(k)
+                continue
+            if ent["scope"] != scope or ent["lang"] != lang:
+                continue
+            x, y, w, h = ent["rect"]
+            if (x + margin <= px < x + w - margin) and (y + margin <= py < y + h - margin):
+                hit = (k, ent)
+                break
+        for k in expired:
+            self._items.pop(k, None)
+        if hit is not None:
+            self._items.move_to_end(hit[0])
+            return hit[1]
+        return None
+
+    def put(self, rect, scale, scope, lang, crc, items, now=None):
+        now = time.time() if now is None else now
+        k = (scope, lang, rect, scale)
+        self._items[k] = {
+            "rect": rect, "scale": scale, "scope": scope, "lang": lang,
+            "crc": crc, "items": items, "ts": now,
+        }
+        self._items.move_to_end(k)
+        while len(self._items) > self.max_items:
+            self._items.popitem(last=False)
+
+    def clear(self):
+        self._items.clear()
+
+
+def _is_blank_bgra(bgra, w, h, cx, cy, half_w=40, half_h=20):
+    """在光标 (cx, cy) 周围抽样检测是否为纯色/无文字空白区（耗时 <1ms）。
+    返回 True 表示几乎无笔画对比度，可直接跳过昂贵的系统 OCR。"""
+    if not bgra or w <= 0 or h <= 0 or len(bgra) < w * h * 4:
+        return False
+    x0 = max(0, int(cx) - half_w)
+    x1 = min(w, int(cx) + half_w)
+    y0 = max(0, int(cy) - half_h)
+    y1 = min(h, int(cy) + half_h)
+    if x1 - x0 < 6 or y1 - y0 < 6:
+        return False
+    lo, hi, edges = 255, 0, 0
+    row_bytes = w * 4
+    mv = memoryview(bgra)
+    for y in range(y0, y1, 2):
+        base_off = y * row_bytes
+        prev = None
+        for x in range(x0, x1, 2):
+            off = base_off + x * 4
+            lum = (mv[off] + (mv[off + 1] << 1) + mv[off + 2]) >> 2
+            if lum < lo:
+                lo = lum
+            if lum > hi:
+                hi = lum
+            if prev is not None and abs(lum - prev) >= 18:
+                edges += 1
+                if edges >= 4 and (hi - lo) >= 20:
+                    return False
+            prev = lum
+    return (hi - lo) < 18 or edges < 3
 
 # ---------------------------------------------------------------- v2.12 诊断信息
 _HOTKEY_CN = {"hotkey_main": "翻译选中的文字", "hotkey_pointer": "指针取词",
@@ -961,7 +1141,7 @@ class Watchdog:
         self.log_path = log_path
         self.threshold = threshold
         self.interval = interval
-        self._last_beat = time.time()
+        self._last_beat = time.monotonic()
         self._reported = False
         self._stop = threading.Event()
         self._thread = None
@@ -973,7 +1153,7 @@ class Watchdog:
 
     def beat(self):
         with self._lock:
-            self._last_beat = time.time()
+            self._last_beat = time.monotonic()
 
     def start(self):
         if self.running:
@@ -997,7 +1177,7 @@ class Watchdog:
                 pass
 
     def check_once(self, now=None):
-        now = time.time() if now is None else now
+        now = time.monotonic() if now is None else now
         with self._lock:
             last = self._last_beat
         if now - last > self.threshold:
@@ -1846,15 +2026,102 @@ def start_hotkey_win(q, specs=None):
     return state["ok"]
 
 
-def start_typing_hook_win(q):
+# ---------------------------------------------------------------- 打字检测：Windows 键盘监听
+# v2.15.6：钩子安装失败是 2.15.5 上报的 bug，本版修了三处硬伤并加了兜底：
+#   1) SetWindowsHookExW / UnhookWindowsHookEx 从没设过 argtypes/restype，
+#      ctypes 默认把 64 位钩子句柄截成 32 位 int 传回 / 传出；
+#   2) hMod 传 None：部分机器 / 安全软件下 SetWindowsHookExW 直接报
+#      ERROR_HOOK_NEEDS_HMOD（1428），改传 GetModuleHandleW(None)；
+#   3) 原来只等 2 秒就判失败，失败也不说错误码。改成线程内重试 3 次、
+#      用 Event 交握（最多等 5 秒）、失败时把 GetLastError 错误码带回队列；
+#      钩子实在装不上时改用 GetAsyncKeyState 轮询兜底（start_typing_poll_win）。
+_TYPING_HOOK_ERROR_TEXT = {
+    5: "拒绝访问（5，可能被安全软件拦截）",
+    87: "参数错误（87）",
+    1428: "需要模块句柄（1428）",
+    1429: "钩子已存在（1429）",
+    1460: "安装超时（1460）",
+}
+
+
+def _typing_hook_error_text(code):
+    """Win32 错误码 → 一句中文说明；未知码只报数字，不瞎猜原因。"""
+    if code in _TYPING_HOOK_ERROR_TEXT:
+        return _TYPING_HOOK_ERROR_TEXT[code]
+    return "错误码 %s" % (code,) if code else "未知错误"
+
+
+def _typing_win32_setup(user32, kernel32=None):
+    """给真实 WinDLL 设好 argtypes/restype（64 位句柄不能截成 int）。
+    传入 fake 对象（测试用）时设不上就跳过，不报错。"""
+    import ctypes
+    import ctypes.wintypes as wt
+    try:
+        user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        user32.GetAsyncKeyState.restype = ctypes.c_short
+        user32.GetKeyboardState.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
+        user32.GetKeyboardState.restype = wt.BOOL
+        user32.GetKeyboardLayout.argtypes = [wt.DWORD]
+        user32.GetKeyboardLayout.restype = ctypes.c_void_p
+        user32.ToUnicodeEx.argtypes = [ctypes.c_uint, ctypes.c_uint,
+                                       ctypes.POINTER(ctypes.c_ubyte),
+                                       ctypes.c_wchar_p, ctypes.c_int,
+                                       ctypes.c_uint, ctypes.c_void_p]
+        user32.ToUnicodeEx.restype = ctypes.c_int
+        user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wt.WPARAM, wt.LPARAM]
+        user32.CallNextHookEx.restype = wt.LPARAM
+        user32.SetWindowsHookExW.argtypes = [ctypes.c_int, ctypes.c_void_p,
+                                             ctypes.c_void_p, wt.DWORD]
+        user32.SetWindowsHookExW.restype = ctypes.c_void_p
+        user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+        user32.UnhookWindowsHookEx.restype = wt.BOOL
+        user32.GetMessageW.argtypes = [ctypes.POINTER(wt.MSG), ctypes.c_void_p,
+                                       ctypes.c_uint, ctypes.c_uint]
+        user32.GetMessageW.restype = wt.BOOL
+        user32.PostThreadMessageW.argtypes = [wt.DWORD, ctypes.c_uint, wt.WPARAM, wt.LPARAM]
+        user32.PostThreadMessageW.restype = wt.BOOL
+        user32.GetCurrentThreadId.restype = wt.DWORD
+    except (AttributeError, TypeError):
+        pass
+    if kernel32 is not None:
+        try:
+            kernel32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+            kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+        except (AttributeError, TypeError):
+            pass
+
+
+def _typing_modifiers_down(user32):
+    """Ctrl / Alt / Win 任一按住（钩子与轮询共用）。"""
+    return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x11, 0x12, 0x5B, 0x5C))
+
+
+def _typing_vk_to_char(user32, vk, scan):
+    """虚拟键 → 字符（按当前键盘布局；转不出来返回 None。钩子与轮询共用）。"""
+    import ctypes
+    kb = (ctypes.c_ubyte * 256)()
+    if not user32.GetKeyboardState(kb):
+        return None
+    buf = ctypes.create_unicode_buffer(8)
+    n = user32.ToUnicodeEx(vk, scan, kb, buf, 8, 0, user32.GetKeyboardLayout(0))
+    if n >= 1:
+        return buf.value[:1]
+    return None
+
+
+def start_typing_hook_win(q, _win=None, _kernel=None):
     """Windows 打字检测翻译的低级键盘钩子（WH_KEYBOARD_LL，标准库 ctypes，
     不装第三方依赖）。只转发按键事件到队列，绝不在钩子回调里做翻译/弹窗/
     读配置：回调里只判断“是不是可打印字符 / 空格 / 回车 / 退格 / Esc”，
     修饰键组合（Ctrl/Alt/Win 按住时）一律不转发，注入的按键事件也不转发。
-    返回 stop()；安装失败返回 None（调用方在界面明确提示，绝不崩溃）。"""
+    返回 stop()；安装失败返回 None（并把错误码记在
+    start_typing_hook_win.last_error、同时往队列发 ("typing_hook_error", 码)，
+    调用方按码提示，绝不崩溃）。_win / _kernel 只供测试注入 fake user32。"""
     import ctypes
     import ctypes.wintypes as wt
-    user32 = ctypes.windll.user32
+    user32 = _win if _win is not None else ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = _kernel if _kernel is not None else ctypes.WinDLL("kernel32", use_last_error=True)
+    _typing_win32_setup(user32, kernel32)
     WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN = 13, 0x0100, 0x0104
     LLKHF_INJECTED = 0x10
 
@@ -1863,41 +2130,23 @@ def start_typing_hook_win(q):
                     ("flags", wt.DWORD), ("time", wt.DWORD),
                     ("dwExtraInfo", ctypes.c_void_p)]
 
-    state = {"hook": None, "thread_id": 0, "stopped": False}
-    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
-    user32.GetAsyncKeyState.restype = ctypes.c_short
-    user32.GetKeyboardState.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
-    user32.GetKeyboardState.restype = wt.BOOL
-    user32.GetKeyboardLayout.argtypes = [wt.DWORD]
-    user32.GetKeyboardLayout.restype = ctypes.c_void_p
-    user32.ToUnicodeEx.argtypes = [ctypes.c_uint, ctypes.c_uint,
-                                   ctypes.POINTER(ctypes.c_ubyte),
-                                   ctypes.c_wchar_p, ctypes.c_int,
-                                   ctypes.c_uint, ctypes.c_void_p]
-    user32.ToUnicodeEx.restype = ctypes.c_int
-    user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wt.WPARAM, wt.LPARAM]
-    user32.CallNextHookEx.restype = wt.LPARAM
+    state = {"hook": None, "thread_id": 0, "stopped": False, "err": 0}
+    ready = threading.Event()
 
-    def _modifiers_down():
-        return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x11, 0x12, 0x5B, 0x5C))
-
-    def _vk_to_char(vk, scan):
-        kb = (ctypes.c_ubyte * 256)()
-        if not user32.GetKeyboardState(kb):
-            return None
-        buf = ctypes.create_unicode_buffer(8)
-        n = user32.ToUnicodeEx(vk, scan, kb, buf, 8, 0, user32.GetKeyboardLayout(0))
-        if n == 1:
-            return buf.value
-        if n > 1:
-            return buf.value[:1]
-        return None
+    def _last_error():
+        err = getattr(user32, "last_error", None)
+        if err is None:
+            try:
+                err = ctypes.get_last_error()
+            except Exception:
+                err = 0
+        return err or 0
 
     def _callback(n_code, w_param, l_param):
         try:
             if n_code >= 0 and w_param in (WM_KEYDOWN, WM_SYSKEYDOWN):
                 info = ctypes.cast(l_param, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
-                if not (info.flags & LLKHF_INJECTED) and not _modifiers_down():
+                if not (info.flags & LLKHF_INJECTED) and not _typing_modifiers_down(user32):
                     vk = info.vkCode
                     if vk == 0x20:
                         q.put(("typing_key", " ", vk))
@@ -1912,25 +2161,42 @@ def start_typing_hook_win(q):
                     elif vk == 0x78:                     # v2.15.4：F9 = 输入翻译的触发键
                         q.put(("typing_key", "\x00F9", vk))
                     else:
-                        ch = _vk_to_char(vk, info.scanCode)
+                        ch = _typing_vk_to_char(user32, vk, info.scanCode)
                         if ch:
                             q.put(("typing_key", ch, vk))
         except Exception:
             pass
         return user32.CallNextHookEx(state["hook"], n_code, w_param, l_param)
 
-    HOOKPROC = ctypes.WINFUNCTYPE(wt.LPARAM, ctypes.c_int, wt.WPARAM, wt.LPARAM)
+    # WINFUNCTYPE 只在 Windows 上有（stdcall）；Linux 单测用 CFUNCTYPE，
+    # x86-64 下两者调用约定相同，只为让这段逻辑能在 Linux 上跑测试。
+    _winfunctype = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+    HOOKPROC = _winfunctype(wt.LPARAM, ctypes.c_int, wt.WPARAM, wt.LPARAM)
     proc = HOOKPROC(_callback)
     state["_proc"] = proc  # 钩子回调绝不能被 GC 回收
 
     def loop():
-        user32.GetCurrentThreadId.restype = wt.DWORD
         state["thread_id"] = user32.GetCurrentThreadId()
-        hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, proc, None, 0)
+        try:
+            hmod = kernel32.GetModuleHandleW(None)
+        except Exception:
+            hmod = None
+        hook = None
+        for _attempt in range(3):
+            if state["stopped"]:
+                break
+            hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, proc, hmod, 0)
+            if hook:
+                break
+            state["err"] = _last_error()
+            time.sleep(0.2)
         if not hook:
-            q.put(("typing_hook_error",))
+            state["err"] = state["err"] or _last_error()
+            q.put(("typing_hook_error", state["err"]))
+            ready.set()
             return
         state["hook"] = hook
+        ready.set()
         msg = wt.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
             user32.TranslateMessage(ctypes.byref(msg))
@@ -1939,12 +2205,11 @@ def start_typing_hook_win(q):
         state["hook"] = None
 
     threading.Thread(target=loop, daemon=True).start()
-    for _ in range(20):
-        if state["hook"] is not None:
-            break
-        time.sleep(0.1)
+    ready.wait(5)
     if state["hook"] is None:
+        start_typing_hook_win.last_error = state["err"]
         return None
+    start_typing_hook_win.last_error = 0
 
     def stop():
         if state["stopped"]:
@@ -1964,6 +2229,61 @@ def start_typing_hook_win(q):
     return stop
 
 
+start_typing_hook_win.last_error = 0
+
+
+# 轮询兜底要扫的虚拟键：退格 / Tab / 回车 / Esc / 空格 / F9 + 数字 + 字母 +
+# 小键盘数字 + 常见标点键（修饰键本身不在里面）。
+_TYPING_POLL_VKS = ((0x08, 0x09, 0x0D, 0x1B, 0x20, 0x78)
+                    + tuple(range(0x30, 0x3A)) + tuple(range(0x41, 0x5B))
+                    + tuple(range(0x60, 0x6A))
+                    + (0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0,
+                       0xDB, 0xDC, 0xDD, 0xDE, 0xE2))
+_TYPING_POLL_SPECIAL = {0x08: "\b", 0x09: "\t", 0x0D: "\n",
+                        0x1B: "\x1b", 0x20: " ", 0x78: "\x00F9"}
+
+
+def start_typing_poll_win(q, _win=None, _interval=0.01):
+    """轮询兜底：键盘钩子装不上时，用 GetAsyncKeyState 每 10ms 扫一遍按键，
+    检测“按下边沿”后按钩子同样的规则转发（修饰键组合不转发）。
+    认不出注入按键：替换粘贴期间按住 Ctrl/Alt 时不转发（和钩子一致）；
+    替换用的退格注入会被当成真退格，但替换完成时会清空缓冲，影响有限。
+    返回 stop()；线程起不来返回 None。_win 只供测试注入 fake user32。"""
+    import ctypes
+    user32 = _win if _win is not None else ctypes.WinDLL("user32", use_last_error=True)
+    _typing_win32_setup(user32)
+    state = {"stopped": False}
+    prev = {}
+
+    def loop():
+        while not state["stopped"]:
+            try:
+                for vk in _TYPING_POLL_VKS:
+                    down = bool(user32.GetAsyncKeyState(vk) & 0x8000)
+                    was = prev.get(vk, False)
+                    prev[vk] = down
+                    if not down or was:
+                        continue
+                    if _typing_modifiers_down(user32):
+                        continue
+                    ch = _TYPING_POLL_SPECIAL.get(vk)
+                    if ch is None:
+                        ch = _typing_vk_to_char(user32, vk, 0)
+                    if ch:
+                        q.put(("typing_key", ch, vk))
+            except Exception:
+                pass
+            time.sleep(_interval)
+
+    try:
+        threading.Thread(target=loop, daemon=True).start()
+    except Exception:
+        return None
+
+    def stop():
+        state["stopped"] = True
+
+    return stop
 def foreground_window_win():
     """当前前台窗口句柄（翻译并替换用：粘贴前校验还是刚才那个窗口）。失败返回 0。"""
     try:
@@ -2083,7 +2403,8 @@ def normalize_grab_text(text):
 
 
 def hover_worth_translating(word):
-    """悬停取到的东西值不值得翻（纯函数）：纯数字 / 标点 / 网址 / 单个字母不翻，免得满屏乱弹。"""
+    """悬停取到的东西值不值得翻（纯函数）：纯数字 / 标点 / 网址 / 路径 / 哈希 /
+    敏感信息 / 单个字母不翻，免得满屏乱弹或把敏感内容发往在线引擎。"""
     w = (word or "").strip()
     if not w:
         return False
@@ -2091,10 +2412,32 @@ def hover_worth_translating(word):
         return False
     if re.match(r"^(https?://|www\.)", w, re.I) or re.match(r"^[\w.+-]+@[\w-]+\.[\w.]+$", w):
         return False
-    if len(w) == 1 and w.isascii():
+    # 过滤 Windows / Unix 文件路径与长十六进制哈希串（如 commit hash / UUID）
+    if re.match(r"^[A-Za-z]:[\\/]", w) or (w.startswith("/") and w.count("/") >= 2):
+        return False
+    if re.fullmatch(r"(0x)?[0-9a-fA-F]{8,}", w) or re.fullmatch(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", w
+    ):
+        return False
+    # 去掉首尾常见标点后仍仅为单个 ASCII 字母（如 "a." / "-x"）不翻
+    core = w.strip(".,;:!?()[]{}<>\"'`~-_/\\|")
+    if not core or (len(core) == 1 and core.isascii()):
+        return False
+    if text_detect.is_sensitive(w):
         return False
     return True
 
+
+def _mouse_buttons_down_win():
+    """Windows 下检测鼠标左/右/中键是否按住（拖动/框选时不触发悬停 OCR）。"""
+    if not IS_WIN:
+        return False
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        return any(u.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04))
+    except Exception:
+        return False
 
 class HoverDedupe:
     """同一个词在附近刚翻过就不再弹（纯逻辑）：气泡关掉后指针还停在原词上，
@@ -2148,13 +2491,13 @@ def tray_menu_items(snap, is_win=True):
     window_label = snap.get("hotkey_window") or WINDOW_LABEL
     items = [
         {"id": "show", "label": "显示主窗口(&S)", "default": True},
-        {"id": "shot", "label": "截图翻译(&C)　%s" % shot_label},
-        {"id": "window", "label": "整窗翻译(&W)　%s" % window_label},
+        {"id": "shot", "label": "截图翻译(&C) %s" % shot_label},
+        {"id": "window", "label": "整窗翻译(&W) %s" % window_label},
         {"id": "clip", "label": "翻译剪贴板内容(&V)"},
         {"id": "compare", "label": "多引擎对照剪贴板内容…"},
-        {"id": "replace", "label": "翻译并替换原文(&R)　%s" % replace_label},
+        {"id": "replace", "label": "翻译并替换原文(&R) %s" % replace_label},
         {"sep": True},
-        {"id": "pointer", "label": "指针取词　%s" % pointer_label, "checked": bool(snap.get("pointer"))},
+        {"id": "pointer", "label": "指针取词 %s" % pointer_label, "checked": bool(snap.get("pointer"))},
         {"id": "hover", "label": "悬停取词", "checked": bool(snap.get("hover"))},
         {"id": "typing", "label": "打字检测翻译", "checked": bool(snap.get("typing"))},
         {"id": "input", "label": "输入翻译（打完替换成译文）", "checked": bool(snap.get("input"))},
@@ -2168,12 +2511,11 @@ def tray_menu_items(snap, is_win=True):
             {"id": "tool:voice", "label": "语音输入"},
             {"id": "tool:case", "label": "命名格式转换…"}]},
         {"sep": True},
-        # v2.15.6：常用翻译设置直接在托盘里切换（主窗口精简后这些不再占位置）
         {"label": "翻译成", "sub": [
             {"id": "tl:%s" % k, "label": v, "checked": snap.get("tl") == k}
             for k, v in TRAY_TARGET_LANGS if k]},
     ]
-    if snap.get("engines"):          # 引擎列表由主程序给（离线引擎装没装会变）；空就不放空子菜单
+    if snap.get("engines"):
         items.append({"label": "翻译引擎", "sub": [
             {"id": "engine:%s" % e, "label": e, "checked": snap.get("engine") == e}
             for e in snap["engines"]]})
@@ -2202,7 +2544,7 @@ def tray_menu_items(snap, is_win=True):
 
 
 def tray_tooltip(snap):
-    """托盘提示（Windows 限 127 字符，超了截断）。v2.15.6：第二行加上目标语言和引擎。"""
+    """托盘提示（Windows 限 127 字符，超了截断）。第二行加上目标语言和引擎。"""
     on = lambda k: "开" if snap.get(k) else "关"
     tip = "%s｜指针取词:%s 悬停:%s 范围:%s" % (
         APP_TITLE, on("pointer"), on("hover"), SCOPE_NAMES.get(snap.get("scope", "word"), "单词"))
@@ -2277,6 +2619,23 @@ def screen_bounds():
         except Exception:
             pass
     return None
+
+
+def work_area_size(root):
+    """返回主屏可用工作区 (work_w, work_h)（Windows 下扣除任务栏，其余平台回落屏幕宽高）。"""
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    if IS_WIN:
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+            rc = wt.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rc), 0):  # SPI_GETWORKAREA
+                w, h = rc.right - rc.left, rc.bottom - rc.top
+                if w > 0 and h > 0:
+                    return w, h
+        except Exception:
+            pass
+    return sw, sh
 
 
 def exclude_from_capture_win(win):
@@ -2718,15 +3077,22 @@ class MiniWin:
     """
     MAX_SECONDS = 15
     FOLLOW_MS = 40
+    HIDE_TIMEOUT = 8.0       # v2.15.8：取词时藏起来最多等这么久（旧值 2 秒，比 OCR 冷启动还短，识别没回来窗口就没了）
     OFFSET = (16, 22)
+    MAX_H = 500
 
     def __init__(self, app):
         self.app = app
         self.win = None
         self.t0 = 0.0
         self.hidden_at = None
+        self._follow_id = None
+        self._hide_id = None
+        self._hovering = False
+        self._overflow = False
         self.copy_text = ""
         self.speak_lang = None
+        self._h = None          # v2.15.8：译文长时自动加高（上限 MAX_H），短了回到设置里的高度
 
     def alive(self):
         try:
@@ -2734,7 +3100,27 @@ class MiniWin:
         except tk.TclError:
             return False
 
+    def _cancel_follow(self):
+        fid, self._follow_id = self._follow_id, None
+        if fid is not None:
+            try:
+                self.app.root.after_cancel(fid)
+            except Exception:
+                pass
+
+    def _cancel_hide(self):
+        hid, self._hide_id = self._hide_id, None
+        if hid is not None:
+            try:
+                self.app.root.after_cancel(hid)
+            except Exception:
+                pass
+
     def close(self):
+        self._cancel_follow()
+        self._cancel_hide()
+        self._hovering = False
+        self._overflow = False
         if self.win is not None:
             try:
                 self.win.destroy()
@@ -2745,10 +3131,90 @@ class MiniWin:
 
     def size(self):
         c = self.app.cfg
-        return int(c.get("mini_w", 320)), int(c.get("mini_h", 110))
+        return int(c.get("mini_w", 320)), max(int(c.get("mini_h", 110)), self._h or 0)
+
+    def _inside(self, px, py):
+        w = self.win
+        return (w.winfo_rootx() <= px <= w.winfo_rootx() + w.winfo_width()
+                and w.winfo_rooty() <= py <= w.winfo_rooty() + w.winfo_height())
+
+    def _on_enter(self, _e=None):
+        self._hovering = True
+
+    def _on_leave(self, _e=None):
+        if not self.alive():
+            self._hovering = False
+            return
+        try:
+            px, py = self.win.winfo_pointerxy()
+            if self._inside(px, py):
+                return
+        except tk.TclError:
+            pass
+        self._hovering = False
+        if self.hidden_at is None:
+            self.t0 = time.time()   # 移出后刷新计时，避免刚移出就瞬间消失
+
+    def _on_wheel(self, e):
+        if not self._overflow:
+            return
+        try:
+            delta = -1 * int(e.delta / 120) if getattr(e, "delta", 0) else (1 if getattr(e, "num", 0) == 5 else -1)
+            self._canvas.yview_scroll(delta, "units")
+        except Exception:
+            pass
+
+    def _expand_to_main(self, _e=None):
+        """底部提示点击：把当前译文展开到主窗口，方便阅读和复制。"""
+        if not self.copy_text:
+            return
+        try:
+            self.app.show_window()
+            self.app._set_src(self.head.cget("text"))
+            self.app.pairs = [(self.head.cget("text"), self.copy_text)]
+            self.app.render()
+            self.close()
+        except Exception:
+            pass
+
+    def _fit(self):
+        """译文比设置的高度长就把窗口加高（最多 MAX_H）；超 MAX_H 时显示细滚动条并重做屏幕边界钳位。"""
+        try:
+            self.win.update_idletasks()
+            W = int(self.app.cfg.get("mini_w", 320))
+            base = int(self.app.cfg.get("mini_h", 110))
+            body_h = self.body.winfo_reqheight()
+            head_h = self._head_bar.winfo_reqheight() if hasattr(self, "_head_bar") else self.head.winfo_reqheight()
+            need = head_h + body_h + self.foot.winfo_reqheight() + 28
+            self._overflow = need > self.MAX_H
+            self._h = min(self.MAX_H, need) if need > base else None
+            _, H = self.size()
+            if self._overflow:
+                if not self._sb.winfo_ismapped():
+                    self._sb.pack(side="right", fill="y")
+                self.body.configure(wraplength=max(60, W - 38))
+                self.foot.configure(text="滚轮查看 · 点击展开主窗口 · 右键/Esc 关闭")
+            else:
+                if self._sb.winfo_ismapped():
+                    self._sb.pack_forget()
+                self.body.configure(wraplength=max(60, W - 24))
+            self.win.update_idletasks()
+            self._canvas.configure(scrollregion=(0, 0, W, max(body_h, 1)))
+            self._canvas.yview_moveto(0.0)
+            self.win.configure(width=W, height=H)
+            self.frame.configure(width=W, height=H)
+            if self.hidden_at is None:
+                px, py = self.win.winfo_pointerxy()
+                x, y = self.place_for(px, py)
+                self.win.geometry("%dx%d+%d+%d" % (W, H, x, y))
+        except tk.TclError:
+            pass
 
     def show(self, xy, head, body, error=False, lang=None):
         self.close()
+        self._h = None
+        self._hovering = False
+        self._overflow = False
         app = self.app
         W, H = self.size()
         self.speak_lang = lang
@@ -2759,29 +3225,67 @@ class MiniWin:
             w.attributes("-topmost", True)
         except tk.TclError:
             pass
-        th = app.popup_colors()
-        frame = tk.Frame(w, bg=th["bubble_bg"], highlightbackground=th["border"],
+        pal = color_palette(bool(app.cfg.get("dark_mode", False)))
+        frame = tk.Frame(w, bg=pal["mini_bg"], highlightbackground=pal["mini_border"],
                          highlightthickness=1, width=W, height=H)
         frame.pack()
-        frame.pack_propagate(False)                   # 固定大小：文字太长就裁掉，不撑大窗口
-        self.head = tk.Label(frame, bg=th["bubble_bg"], fg=th["bubble_gray"],
-                             font=(app.ui_font[0], 8), anchor="w", justify="left")
-        self.body = tk.Label(frame, bg=th["bubble_bg"], font=app.font, anchor="nw",
-                             justify="left", wraplength=max(60, W - 20))
-        self.foot = tk.Label(frame, bg=th["bubble_bg"], fg=th["bubble_foot"],
+        frame.pack_propagate(False)                   # 固定大小；文字太长由 _fit 加高（超 MAX_H 出滚动条）
+        self.frame = frame
+        # 顶部 3px 暖琥珀色条，与主窗口晴空蓝区分
+        self._accent_bar = tk.Frame(frame, height=3, bg=pal["mini_accent"], bd=0, highlightthickness=0)
+        self._accent_bar.pack(fill="x", side="top")
+
+        # 头部行：左侧原文/语种，右侧快捷按钮（复制 / 朗读 / 关闭）
+        head_bar = tk.Frame(frame, bg=pal["mini_bg"])
+        head_bar.pack(fill="x", padx=10, pady=(5, 3))
+        self._head_bar = head_bar
+        self.head = tk.Label(head_bar, bg=pal["mini_bg"], fg=pal["mini_head"],
+                             font=(app.ui_font[0], 8, "bold"), anchor="w", justify="left")
+        self.head.pack(side="left", fill="x", expand=True)
+        self._mini_btns = []
+        for glyph, fn in (("✕", lambda _e: self.close()),
+                          ("🔊", self._dblclick),
+                          ("📋", self._click)):
+            btn = tk.Label(head_bar, text=glyph, bg=pal["mini_bg"], fg=pal["mini_foot"],
+                           font=(app.ui_font[0], 8), cursor="hand2", padx=3)
+            btn.pack(side="right")
+            btn.bind("<Button-1>", fn)
+            self._mini_btns.append(btn)
+
+        # 1px 淡琥珀分隔线，拉开头部与正文层级
+        self._sep = tk.Frame(frame, height=1, bg=pal["mini_border"], bd=0, highlightthickness=0)
+        self._sep.pack(fill="x", padx=10, pady=(0, 4))
+
+        body_wrap = tk.Frame(frame, bg=pal["mini_bg"])
+        self._body_wrap = body_wrap
+        self._canvas = tk.Canvas(body_wrap, bg=pal["mini_bg"], highlightthickness=0, bd=0)
+        self._sb = ttk.Scrollbar(body_wrap, orient="vertical", command=self._canvas.yview)
+        self._canvas.configure(yscrollcommand=self._sb.set)
+        self._canvas.pack(side="left", fill="both", expand=True)
+        self.body = tk.Label(self._canvas, bg=pal["mini_bg"], fg=pal["mini_fg"], font=app.font,
+                             anchor="nw", justify="left", wraplength=max(60, W - 24))
+        self._canvas.create_window((0, 0), window=self.body, anchor="nw")
+        self.foot = tk.Label(frame, bg=pal["mini_bg"], fg=pal["mini_foot"],
                              font=(app.ui_font[0], 8), anchor="w",
                              text="点击复制译文 · 双击朗读译文 · 右键或 Esc 关闭")
-        self.head.pack(fill="x", padx=8, pady=(4, 0))
-        self.body.pack(fill="both", expand=True, padx=8, pady=(0, 4))
-        self.foot.pack(fill="x", padx=8, pady=(0, 4))
-        for wd in (w, frame, self.head, self.body, self.foot):
+        body_wrap.pack(fill="both", expand=True, padx=10, pady=(0, 4))
+        self.foot.pack(fill="x", padx=10, pady=(0, 5))
+        for wd in (w, frame, head_bar, self.head, body_wrap, self._canvas, self.body):
             wd.bind("<Button-1>", self._click)
             wd.bind("<Double-Button-1>", self._dblclick)
             wd.bind("<Button-3>", lambda e: self.close())
+            wd.bind("<MouseWheel>", self._on_wheel)
+            wd.bind("<Button-4>", self._on_wheel)
+            wd.bind("<Button-5>", self._on_wheel)
+        self.foot.bind("<Button-1>", lambda e: self._expand_to_main() if self._overflow else self._click(e))
+        self.foot.bind("<Button-3>", lambda e: self.close())
+        w.bind("<Enter>", self._on_enter)
+        w.bind("<Leave>", self._on_leave)
         w.bind("<Escape>", lambda e: self.close())
         self.win = w
         self.t0, self.hidden_at = time.time(), None
         self._fill(head, body, error)
+        self._fit()
         w.deiconify()
         if IS_WIN:
             try:
@@ -2793,20 +3297,37 @@ class MiniWin:
 
     def update(self, head, body, error=False, lang=None):
         if self.alive():
+            self._cancel_hide()
             if lang is not None:
                 self.speak_lang = lang
             self._fill(head, body, error)
             if self.hidden_at is not None:                # 取词时藏起来的，结果来了再显示
                 self.hidden_at = None
                 self.win.deiconify()
-                self._follow()
+            self._fit()
+            self._follow()
 
     def _fill(self, head, body, error):
-        th = self.app.popup_colors()
-        self.head.configure(text=head)
-        self.body.configure(text=body, fg=th["error"] if error else th["bubble_fg"])
+        pal = color_palette(bool(self.app.cfg.get("dark_mode", False)))
+        self.head.configure(text=head, bg=pal["mini_bg"], fg=pal["mini_head"])
+        self.body.configure(text=body, bg=pal["mini_bg"],
+                            fg=pal["st_error"] if error else pal["mini_fg"])
+        try:
+            self.frame.configure(bg=pal["mini_bg"], highlightbackground=pal["mini_border"])
+            self._accent_bar.configure(bg=pal["st_error"] if error else pal["mini_accent"])
+            self._head_bar.configure(bg=pal["mini_bg"])
+            self._body_wrap.configure(bg=pal["mini_bg"])
+            self._sep.configure(bg=pal["mini_border"])
+            self._canvas.configure(bg=pal["mini_bg"])
+            for btn in getattr(self, "_mini_btns", ()):
+                btn.configure(bg=pal["mini_bg"], fg=pal["mini_foot"])
+        except Exception:
+            pass
         self.copy_text = "" if error else body
-        self.foot.configure(text="右键或 Esc 关闭" if error else "点击复制译文 · 双击朗读译文 · 右键或 Esc 关闭")
+        self.foot.configure(
+            bg=pal["mini_bg"], fg=pal["mini_foot"],
+            text="右键或 Esc 关闭" if error else "点击复制译文 · 双击朗读译文 · 右键或 Esc 关闭",
+        )
 
     def _click(self, _e=None):
         # 点一下只复制，不关窗口（小窗口是跟随指针的，关了就没法继续跟）。
@@ -2819,11 +3340,32 @@ class MiniWin:
         if self.copy_text:
             self.app.speak_text(self.copy_text, self.speak_lang)
 
+    def restore(self):
+        """v2.15.8：取词后没有新结果（同一个词刚翻过、被去重）时，取消旧隐藏定时器并把小窗口放回来。"""
+        self._cancel_hide()
+        if self.alive() and self.hidden_at is not None:
+            self.hidden_at = None
+            try:
+                self.win.deiconify()
+            except tk.TclError:
+                return
+            self._follow()
+
+    def _on_hide_timeout(self):
+        self._hide_id = None
+        if self.alive() and self.hidden_at is not None:
+            self.close()
+
     def hide_for_capture(self):
-        """取词截屏前先藏起来（在 Tk 线程调用）。2 秒内没新结果就自己关掉。"""
+        """取词截屏前先藏起来（在 Tk 线程调用）。HIDE_TIMEOUT 秒内没新结果就自己关掉。"""
         if self.alive() and self.hidden_at is None:
+            self._cancel_hide()
             self.win.withdraw()
             self.hidden_at = time.time()
+            try:
+                self._hide_id = self.app.root.after(int(self.HIDE_TIMEOUT * 1000), self._on_hide_timeout)
+            except Exception:
+                self._hide_id = None
 
     def place_for(self, px, py):
         W, H = self.size()
@@ -2833,27 +3375,95 @@ class MiniWin:
             x = max(l + 4, px - W - self.OFFSET[0])
         if y + H > b - 4:
             y = max(t + 4, py - H - 10)
+        x = max(l + 4, min(x, r - W - 4))
+        y = max(t + 4, min(y, b - H - 4))
         return x, y
 
     def _follow(self, xy=None):
+        self._cancel_follow()           # v2.15.8：只留一条跟随循环（以前每次 show 都再起一条，越叠越多）
         if not self.alive():
             return
         now = time.time()
-        if now - self.t0 > self.MAX_SECONDS or (self.hidden_at is not None and now - self.hidden_at > 2.0):
-            self.close()
-            return
-        if self.hidden_at is None:
-            try:
-                px, py = xy or self.win.winfo_pointerxy()
-                x, y = self.place_for(px, py)
-                W, H = self.size()
-                self.win.geometry("%dx%d+%d+%d" % (W, H, x, y))
-            except tk.TclError:
+        if not self._hovering:
+            if now - self.t0 > self.MAX_SECONDS or (self.hidden_at is not None and now - self.hidden_at > self.HIDE_TIMEOUT):
+                self.close()
                 return
-        self.app.root.after(self.FOLLOW_MS, self._follow)
+            if self.hidden_at is None:
+                try:
+                    px, py = xy or self.win.winfo_pointerxy()
+                    x, y = self.place_for(px, py)
+                    W, H = self.size()
+                    self.win.geometry("%dx%d+%d+%d" % (W, H, x, y))
+                except tk.TclError:
+                    return
+        self._follow_id = self.app.root.after(self.FOLLOW_MS, self._follow)
+
+
+class _EmbeddedView(ttk.Frame):
+    """主窗口内容区嵌入式视图容器（兼容旧版 Toplevel 的 withdraw / geometry 调用）。"""
+    def __init__(self, parent, on_withdraw=None, **kw):
+        super().__init__(parent, **kw)
+        self._on_withdraw = on_withdraw
+
+    def withdraw(self):
+        if self._on_withdraw is not None:
+            self._on_withdraw()
+
+    def deiconify(self):
+        pass
+
+    def lift(self, *a):
+        pass
+
+    def geometry(self, *a):
+        return self.winfo_toplevel().geometry(*a)
+
+
+class _TextViewGroup:
+    """文本翻译视图控件组代理（各行直接 pack 在 root 右侧内容区，保持原有控件层级）。"""
+    def __init__(self, widgets):
+        self._widgets = tuple(widgets)
+
+    def keys(self):
+        return ()
+
+    def winfo_manager(self):
+        return self._widgets[0].winfo_manager() if self._widgets else ""
+
+    def winfo_ismapped(self):
+        return self._widgets[0].winfo_ismapped() if self._widgets else 0
+
+    def winfo_viewable(self):
+        return self._widgets[0].winfo_viewable() if self._widgets else 0
+
+    def winfo_children(self):
+        return list(self._widgets)
+
+    def pack(self, **_kw):
+        top, eng_frame, paned, btns, btns2, hint = self._widgets
+        top.pack(fill="x", padx=12, pady=(12, 4))
+        eng_frame.pack(fill="x", padx=12, pady=(2, 6))
+        paned.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+        btns.pack(fill="x", padx=12, pady=(2, 0))
+        btns2.pack(fill="x", padx=12)
+        hint.pack(anchor="w", fill="x", padx=12, pady=(6, 10))
+
+    def pack_forget(self):
+        for w in self._widgets:
+            if w.winfo_manager():
+                w.pack_forget()
 
 
 class App:
+    NAV_WIDTH = 110
+    NAV_ITEMS = (
+        ("text", "文本翻译"),
+        ("doc", "文档翻译"),
+        ("history", "翻译历史"),
+        ("vocab", "生词本"),
+        ("settings", "设置"),
+    )
+
     def __init__(self):
         self.cfg = self._load_cfg()
         set_proxy_url(proxy_url(self.cfg))   # v2.9：启动时按配置决定在线引擎走不走代理
@@ -2862,6 +3472,10 @@ class App:
         self._first_run = not (os.path.exists(CONFIG_PATH)
                                or os.path.exists(OLD_CONFIG_PATH))
         self._hover_cache = HoverCache()
+        self._hover_region_cache = HoverRegionCache()
+        self._hover_busy = False
+        self._hover_gen = 0
+        self._hover_last_ocr_ts = 0.0
         self._hover_ocr_err = ""
         glossary.set_active(self.cfg.get("glossary", []))
 
@@ -2878,6 +3492,7 @@ class App:
         self.dl_busy = False
         self.dl_cancel = False
         self.tray = None
+        self.pet = None
         self._tray_snap = {}
         self._tray_tip = ""
         self.history = history_store.HistoryStore(HISTORY_PATH, max_items=self.cfg.get("history_max", 2000))
@@ -2906,7 +3521,8 @@ class App:
             scope=self.cfg.get("typing_scope", "word"),
             pause_ms=self.cfg.get("typing_pause_ms", 1000))
         self._typing_seq = 0
-        self._typing_stop = None                # Windows 钩子的 stop()
+        self._typing_stop = None                # Windows 钩子 / 轮询兜底的 stop()
+        self._typing_poll_fallback = False      # v2.15.6：钩子装不上时改用轮询
         self._typing_listener = None            # pynput 监听器（macOS/Linux）
         self._typing_last_hwnd = None           # 前台窗口一切换就清空缓冲
         self._typing_bubble_active = False
@@ -2915,11 +3531,15 @@ class App:
 
         self.root = tk.Tk()
         self.root.title(APP_TITLE)
-        # v2.13：保存的窗口大小 / 位置先夹进当前屏幕（小屏笔记本、换显示器、导入别台电脑的设置都不会跑到屏幕外）
-        _sw, _sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        self.root.geometry(ui_platform.clamp_geometry(self.cfg.get("geometry") or DEFAULTS["geometry"], _sw, _sh)
-                           or DEFAULTS["geometry"])
-        self.root.minsize(min(380, _sw - 40), min(360, _sh - 80))
+        # v2.13：保存的窗口大小 / 位置先夹进当前屏幕（小屏笔记本、换显示器、导入别台电脑的设置都不会跑到屏幕外）；
+        # 默认尺寸按工作区（扣除任务栏）钳位，1366x768 / 150% 缩放下底部不再被任务栏截断
+        work_w, work_h = work_area_size(self.root)
+        def_geo = "%dx%d" % (min(480, int(work_w * 0.9)), min(760, int(work_h * 0.85)))
+        raw_geo = self.cfg.get("geometry") or ""
+        if not raw_geo or raw_geo == DEFAULTS["geometry"]:
+            raw_geo = def_geo
+        self.root.geometry(ui_platform.clamp_geometry(raw_geo, work_w, work_h) or def_geo)
+        self.root.minsize(min(380, work_w - 40), min(360, work_h - 80))
         try:
             if IS_WIN:
                 self.root.iconbitmap(resource_path("app.ico"))
@@ -2949,13 +3569,13 @@ class App:
                                               self.hide_window()))
         self._watchdog = Watchdog(WATCHDOG_LOG)   # v2.12：界面线程卡死自动记调用栈
         self._watchdog.start()
-        self._init_pet()
         self.root.after(100, self._poll)
         self.root.after(600, self._watch_clip)
         self.root.after(1500, self._warmup)
         self.root.after(5000, self._auto_update_check)
         self._start_hotkey()
-        self._start_tray()
+        self.root.after(50, self._init_pet)
+        self.root.after(50, self._start_tray)
         self._start_typing()
         if "--minimized" in sys.argv:
             # v2.13.2：开机自启（--minimized）一律缩在任务栏，不管「点 ×」选的是什么。
@@ -3340,6 +3960,7 @@ class App:
             self.show_window()
             self.open_settings()
         elif cid == "history":
+            self.show_window()
             self.open_history()
         elif cid == "netcheck":
             self.show_window()
@@ -3352,13 +3973,17 @@ class App:
     def _fit_min_width(self):
         # v2.13：按钮 / 选项行现在会自动折行，最小宽度只要放得下「最宽的那一个控件」和两个下拉框行，
         # 不再被一整排按钮撑到 900 像素（小屏放不下）。
+        # 注意：Gemini 建议的版本把 eng_frame 从 need 里去掉，但现有回归测试
+        # test_min_width.py 明确要求 minsize 覆盖 eng_frame（引擎行）的宽度，
+        # 去掉后测试 2/4 失败（minsize 380 < 需要的 427，选项行右缘出窗），故保留旧算法。
         try:
             self.root.update_idletasks()
             top, eng_frame = self._fit_rows[0], self._fit_rows[1]
-            need = max([top.winfo_reqwidth(), eng_frame.winfo_reqwidth()]
-                       + [f.min_width() for f in self._flows]) + 2 * 12 + 4
+            nav_w = (self.nav_frame.winfo_reqwidth() + 1) if getattr(self, "nav_frame", None) is not None else 0
+            need = nav_w + max([top.winfo_reqwidth(), eng_frame.winfo_reqwidth()]
+                               + [f.min_width() for f in self._flows]) + 2 * 12 + 4
             sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-            min_w = min(max(380, need), sw - 40)
+            min_w = min(max(480, need), sw - 40)
             self.root.minsize(min_w, min(360, sh - 80))
             m = re.match(r"^(\d+)x(\d+)(.*)$", str(self.root.geometry()))
             if m and int(m.group(1)) < min_w:
@@ -3418,8 +4043,35 @@ class App:
         ui_platform.pick_theme(style)
         ui_platform.apply_styles(root, fam, size)
 
-        # —— 第一行：语言 + 引擎 ——
-        top = ttk.Frame(root)
+        # —— 顶部主色细条 + 左侧 110px 常驻导航 + 右侧主内容腔体 ——
+        pal = color_palette(bool(self.cfg.get("dark_mode", False)))
+        self._main_accent_bar = tk.Frame(root, height=3, bg=pal["main_accent"], bd=0, highlightthickness=0)
+        self._main_accent_bar.pack(fill="x", side="top")
+
+        self.nav_frame = tk.Frame(root, width=self.NAV_WIDTH, bd=0, highlightthickness=0)
+        self.nav_frame.pack(side="left", fill="y")
+        self.nav_frame.pack_propagate(False)
+        self._nav_sep = tk.Frame(root, width=1, bd=0, highlightthickness=0)
+        self._nav_sep.pack(side="left", fill="y")
+
+        self._nav_title = tk.Label(self.nav_frame, text=APP_TITLE, font=(fam, size, "bold"),
+                                   anchor="w", padx=12, pady=10, bd=0)
+        self._nav_title.pack(fill="x", pady=(4, 2))
+        self.nav_buttons = {}
+        for nav_key, nav_label in self.NAV_ITEMS:
+            btn = tk.Button(
+                self.nav_frame, text=nav_label, font=ui_font, anchor="w",
+                padx=14, pady=8, bd=0, relief="flat", highlightthickness=0,
+                cursor="hand2", command=lambda k=nav_key: self.switch_nav(k),
+            )
+            btn.pack(fill="x", padx=6, pady=2)
+            self.nav_buttons[nav_key] = btn
+
+        self.content_frame = root
+        tv = root
+
+        # —— 第一行：语言 + 引擎（位于文本翻译视图内） ——
+        top = ttk.Frame(tv)
         top.pack(fill="x", padx=12, pady=(12, 4))
 
         names = list(LANGS.values())
@@ -3431,7 +4083,7 @@ class App:
         ttk.Button(top, text="⇄ 互换", width=6, command=self.swap).pack(side="left", padx=6)
         self.tl.pack(side="left", expand=True, fill="x")
 
-        eng_frame = ttk.Frame(root)
+        eng_frame = ttk.Frame(tv)
         eng_frame.pack(fill="x", padx=12, pady=(2, 6))
         ttk.Label(eng_frame, text="引擎").pack(side="left")
         self.engine = ttk.Combobox(
@@ -3443,88 +4095,103 @@ class App:
         self.engine.pack(side="left", padx=(6, 12))
         self.engine.bind("<<ComboboxSelected>>", lambda e: (reset_online_state(), self._save(), self._warmup(), self.translate_now()))
 
-        self.engine_hint = ttk.Label(eng_frame, text="", foreground="#5b6676")
-        self.engine_hint.pack(side="left")
+        self.typing_badge = tk.Label(
+            eng_frame, text="打字即译：关", font=ui_font, cursor="hand2",
+            padx=8, pady=2, bd=0, highlightthickness=1,
+            bg=pal["badge_off_bg"], fg=pal["badge_off_fg"],
+            highlightbackground=pal["badge_off_bd"],
+        )
+        self.typing_badge.pack(side="right", padx=(6, 0))
+        self.typing_badge.bind("<Button-1>", lambda _e: self._on_typing_badge_click())
+        self.engine_hint = ttk.Label(eng_frame, text="", foreground=pal["st_normal"])
+        self.engine_hint.pack(side="left", fill="x", expand=True)
         self._update_engine_hint()
 
         for cb in (self.sl, self.tl):
             cb.bind("<<ComboboxSelected>>", lambda e: (self._save(), self.translate_now()))
 
-        # —— 原文 / 译文 ——
-        paned = ttk.PanedWindow(root, orient="vertical")
-        paned.pack(fill="both", expand=True, padx=12, pady=(0, 4))
+        # —— 原文 / 译文（操作就近归位，释放主编辑区高度） ——
+        paned = ttk.PanedWindow(tv, orient="vertical")
+        paned.pack(fill="both", expand=True, padx=12, pady=(0, 6))
         f1, f2 = ttk.Frame(paned), ttk.Frame(paned)
         paned.add(f1, weight=1)
         paned.add(f2, weight=1)
         self.paned, self.f1 = paned, f1
 
-        ttk.Label(f1, text="原文", style="Title.TLabel").pack(anchor="w", pady=(4, 0))
-        box, self.src = self._text_with_scroll(f1, height=3, font=font, undo=True)
-        box.pack(fill="both", expand=True, pady=(2, 6))
+        src_head = ttk.Frame(f1)
+        src_head.pack(fill="x", pady=(4, 0))
+        ttk.Label(src_head, text="原文", style="Title.TLabel").pack(side="left")
+        ttk.Button(src_head, text="清空", width=5, command=self.clear).pack(side="right", padx=(4, 0))
+        ttk.Button(src_head, text="去格式", width=6, command=self.clean_source).pack(side="right", padx=(4, 0))
+        ttk.Button(src_head, text="复制", width=5, command=self.copy_source).pack(side="right", padx=(4, 0))
+        ttk.Button(src_head, text="🔊 原文", width=7, command=self.speak_source).pack(side="right")
+
+        box, self.src = self._text_with_scroll(f1, height=4, font=font, undo=True)
+        box.pack(fill="both", expand=True, pady=(3, 6))
         self.src.bind("<<Modified>>", self._on_modified)
         self.src.bind("<Control-Return>", self._on_ctrl_enter)   # Ctrl+Enter 立即翻译，不用等 0.35 秒
 
         row = ttk.Frame(f2)
-        row.pack(fill="x")
+        row.pack(fill="x", pady=(2, 0))
         ttk.Label(row, text="译文", style="Title.TLabel").pack(side="left")
         self.status = ttk.Label(row, text="", foreground="#5b6676")
         self.status.pack(side="right")
-        box2, self.dst = self._text_with_scroll(f2, height=3, font=font, state="disabled")
-        box2.pack(fill="both", expand=True, pady=(2, 6))
+        box2, self.dst = self._text_with_scroll(f2, height=4, font=font, state="disabled")
+        self._dst_box = box2
+        box2.pack(fill="both", expand=True, pady=(3, 6))
         self.dst.tag_configure("src", foreground="#6b7380")
-        # v2.6 词典区：平时隐藏；只有 Google 引擎、单个词或短词组且响应里真有
-        # 词典/注音时才显示（见 _update_dict_area）。
-        self.dict_frame = ttk.Frame(f2)
-        self.dict_label = ttk.Label(self.dict_frame, text="", foreground="#5b6676",
+        # 词典结构化面板：平时隐藏；仅 Google 引擎 + 词典候选 + 响应有词典/读音/例句时显示。
+        # 分三节（读音行 / 按词性分组释义 / 例句），每节有数据才显示，无数据整节隐藏。
+        self.dict_frame = ttk.Frame(f2, padding=(8, 6))
+        self.dict_pron_frame = ttk.Frame(self.dict_frame)
+        self.dict_pron_label = ttk.Label(self.dict_pron_frame, text="", foreground="#5b6676",
+                                         font=ui_font, wraplength=520, justify="left")
+        self.dict_pron_label.pack(anchor="w", fill="x")
+        ui_platform.autowrap(self.dict_pron_label, pad=24)
+        self.dict_defs_frame = ttk.Frame(self.dict_frame)
+        ttk.Label(self.dict_defs_frame, text="释义", style="Title.TLabel").pack(anchor="w")
+        self.dict_defs_body = ttk.Frame(self.dict_defs_frame)
+        self.dict_defs_body.pack(fill="x", pady=(2, 0))
+        self.dict_ex_frame = ttk.Frame(self.dict_frame)
+        ttk.Label(self.dict_ex_frame, text="例句", style="Title.TLabel").pack(anchor="w")
+        self.dict_ex_body = ttk.Frame(self.dict_ex_frame)
+        self.dict_ex_body.pack(fill="x", pady=(2, 0))
+        # 保留隐藏的摘要标签供既有断言读取词典汇总文本，不参与布局渲染
+        self.dict_label = ttk.Label(root, text="", foreground="#5b6676",
                                     font=ui_font, wraplength=560, justify="left")
-        self.dict_label.pack(fill="x")
 
-        # —— 按钮 ——（v2.15.6：18 个按钮按用途分成两行：常用操作 / 翻译工具，不再挤成一大片）
-        btns = ui_platform.FlowFrame(root)           # v2.13：放不下自动折行，不再把右边的按钮裁掉
+        # —— 主操作条：只保留高频核心动作，低频工具收进「更多工具 ▾」 ——
+        btns = ui_platform.FlowFrame(tv)
         btns.pack(fill="x", padx=12, pady=(2, 0))
         B = lambda text, cmd: btns.add(ttk.Button(btns, text=text, command=cmd))      # noqa: E731
         btns.add(ttk.Button(btns, text="复制译文", command=self.copy_result, style="Accent.TButton"))
-        B("复制原文", self.copy_source)
-        B("🔊 原文", self.speak_source)
         B("🔊 译文", self.speak_result)
-        B("🧹 去格式", self.clean_source)
-        B("清空", self.clear)
-        B("—  最小化", self.minimize_to_taskbar)      # v2.13：一键最小化到任务栏（不受「关闭 ×」设置影响）
-        B("退出", self.quit)
-        # v2.15.6：「翻译工具」默认收起，主窗口只留常用操作；点这个按钮展开 / 收起，状态会记住
-        self.tools_btn = ttk.Button(btns, text="▸ 更多工具", command=self.toggle_tools)
-        btns.add(self.tools_btn)
+        self.fav_btn = ttk.Button(btns, text="☆ 收藏", command=self.favorite_current)
+        btns.add(self.fav_btn)
+        B("截图翻译", self.start_screenshot)
+        B("翻译文档…", self._translate_doc_file)
+        B("翻译图片…", self._translate_image_file)
+        B("粘贴图片", self._translate_clipboard_image)
+        B("🎤 语音", self.start_voice_input)
+        self._more_tools_btn = ttk.Button(btns, text="更多工具 ▾", command=self._open_more_tools_menu)
+        btns.add(self._more_tools_btn)
 
-        tools = ttk.LabelFrame(root, text="翻译工具", padding=(8, 4))
-        self.tools_frame = tools
-        btns_t = ui_platform.FlowFrame(tools)
-        btns_t.pack(fill="x")
-        T = lambda text, cmd: btns_t.add(ttk.Button(btns_t, text=text, command=cmd))  # noqa: E731
-        T("截图翻译", self.start_screenshot)
-        T("粘贴图片翻译", self._translate_clipboard_image)
-        T("翻译图片…", self._translate_image_file)
-        T("翻译文档…", self._translate_doc_file)
-        T("🎤 语音输入", self.start_voice_input)
-        T("⚖ 多引擎对照", self.open_compare)
-        T("Aa 命名格式", self.open_case_tool)
-        T("网络检查", self.open_netcheck)
-        T("离线语言包…", self._show_offline_packs)
-        T("导入语言包…", self._import_packs)
-        # v2.11：整窗翻译 / 实时刷新 / 悬停整窗等进阶功能放在「高级设置 → 取词」，主窗口保持简洁；
-        # 这一行平时是空的，只在文档翻译进行中显示「取消翻译」。
-        btns2 = ttk.Frame(root)
+        # 文档翻译进行中在文本视图同步提供取消入口（主取消按钮在文档视图 doc_cancel_btn）
+        btns2 = ttk.Frame(tv)
         btns2.pack(fill="x", padx=12)
-        self.doc_cancel_btn = ttk.Button(btns2, text="取消翻译", command=self._cancel_doc)
+        self._text_doc_cancel_btn = ttk.Button(btns2, text="取消翻译", command=self._cancel_doc)
         self.live_var = tk.BooleanVar(value=False)
         self.live_int_var = tk.StringVar(value=str(self.cfg.get("live_interval", 5)))
 
-        # —— 选项区：常用开关留在主窗口，其余按用途归类放进「高级设置」 ——
+        # —— 选项变量初始化（保持原有变量名不变；原「常用」框拆除，开关归入设置页） ——
         self.top_var = tk.BooleanVar(value=self.cfg["top"])
         self.watch_var = tk.BooleanVar(value=self.cfg["watch"])
         self.smart_var = tk.BooleanVar(value=self.cfg["smart"])
         self.bi_var = tk.BooleanVar(value=self.cfg["bilingual"])
         self.reflow_var = tk.BooleanVar(value=self.cfg["reflow"])
         self.show_src_var = tk.BooleanVar(value=self.cfg["show_src"])
+        self.close_taskbar_var = tk.BooleanVar(value=self.cfg.get("close_action", "taskbar") == "taskbar")
+        self.mini_follow_var = tk.BooleanVar(value=self.cfg.get("popup_mode") == "mini")
         if IS_WIN:
             self.auto_var = tk.BooleanVar(value=autostart_enabled())
         global AUTO_OFFLINE
@@ -3568,42 +4235,29 @@ class App:
         self._doc_path = ""
         self._doc_bytes = None
 
-        opts = ttk.LabelFrame(root, text="常用", padding=(8, 4))
-        opts.pack(fill="x", padx=12, pady=(8, 0))
-
-        # v2.15.6：「常用」只留 6 个最常用的开关（一行），按钮单独一行；
-        # 中英智能互译 / 点 × 最小化 / 开机自启 / 小窗跟随指针 改到高级设置里调（变量和同步逻辑保留）。
-        o1 = ui_platform.FlowFrame(opts)
-        o1.pack(fill="x")
-        o1.add(ttk.Checkbutton(o1, text="窗口置顶", variable=self.top_var, command=self._on_top))
-        o1.add(ttk.Checkbutton(o1, text="监听剪贴板", variable=self.watch_var, command=self._on_watch))
-        o1.add(ttk.Checkbutton(o1, text="双语对照", variable=self.bi_var, command=self._on_bilingual))
-        o1.add(ttk.Checkbutton(o1, text="显示原文", variable=self.show_src_var, command=self._on_show_src))
-        o1.add(ttk.Checkbutton(o1, text="指针取词", variable=self.pointer_var, command=self._on_pointer_opt))
-        o1.add(ttk.Checkbutton(o1, text="悬停取词", variable=self.hover_var, command=self._on_pointer_opt))
-        # 下面两个变量仍和高级设置里的下拉框同步（托盘 / 测试 / 旧配置迁移都用到），只是主窗口不再显示勾选框
-        self.close_taskbar_var = tk.BooleanVar(value=self.cfg.get("close_action", "taskbar") == "taskbar")
-        self.mini_follow_var = tk.BooleanVar(value=self.cfg.get("popup_mode") == "mini")
-
-        o2 = ui_platform.FlowFrame(opts)
-        o2.pack(fill="x", pady=(4, 0))
-        o2.add(ttk.Button(o2, text="生词本", command=self.open_vocab))
-        self.fav_btn = ttk.Button(o2, text="☆ 收藏", command=self.favorite_current)
-        o2.add(self.fav_btn)
-        o2.add(ttk.Button(o2, text="翻译历史…", command=self.open_history))
-        o2.add(ttk.Button(o2, text="高级设置…", command=self.open_settings))
-        self._flows = (btns, btns_t, o1, o2)
-
-        self._opts_frame = opts
-        self._set_tools_visible(bool(self.cfg.get("tools_open", False)))
-
-        self._build_settings_win()
-
-        self._fit_rows = (top, eng_frame, btns, tools, opts)
-
-        self.hint = ttk.Label(root, text="", foreground="#5b6676", wraplength=560)
+        self.hint = ttk.Label(tv, text="", foreground="#5b6676", wraplength=560)
         self.hint.pack(anchor="w", fill="x", padx=12, pady=(6, 10))
         self.hint.bind("<Configure>", lambda e: self.hint.configure(wraplength=max(200, e.width - 8)))
+
+        self.text_view = _TextViewGroup((top, eng_frame, paned, btns, btns2, self.hint))
+        self._flows = (btns,)
+        self._fit_rows = (top, eng_frame, btns, btns2)
+
+        self._build_doc_view()
+        self._hist_build()
+        self._build_settings_win()
+        self._refresh_typing_ui()
+
+        self.nav_views = {
+            "text": self.text_view,
+            "doc": self.doc_view,
+            "history": self.hist_win,
+            "vocab": self.hist_win,
+            "settings": self.settings_win,
+        }
+        root.bind("<Control-f>", self._on_root_ctrl_f)
+        self.current_nav = "text"
+        self.switch_nav("text")
 
         root.attributes("-topmost", self.top_var.get())
         if not self.show_src_var.get():
@@ -3611,54 +4265,143 @@ class App:
         else:
             self.src.focus_set()
 
-    def _set_tools_visible(self, show):
-        """展开 / 收起主窗口的「翻译工具」分组（v2.15.6）。"""
-        fr = self.tools_frame
-        if show:
-            if not fr.winfo_manager():
-                fr.pack(fill="x", padx=12, pady=(8, 0), before=self._opts_frame)
-            self.tools_btn.configure(text="▾ 收起工具")
-        else:
-            fr.pack_forget()
-            self.tools_btn.configure(text="▸ 更多工具")
-        self._tools_open = bool(show)
+    def _on_root_ctrl_f(self, _e=None):
+        if getattr(self, "current_nav", "") == "settings":
+            ent = getattr(self, "settings_search_entry", None)
+            if ent is not None:
+                ent.focus_set()
+                ent.select_range(0, "end")
+                return "break"
 
-    def toggle_tools(self):
-        self._set_tools_visible(not getattr(self, "_tools_open", False))
-        self.cfg["tools_open"] = self._tools_open
+    def _build_doc_view(self):
+        """文档翻译嵌入式视图：复用 _translate_doc_file / _cancel_doc / doc_cancel_btn。"""
+        dv = _EmbeddedView(self.content_frame, on_withdraw=lambda: self.switch_nav("text"))
+        self.doc_view = dv
+        pal = color_palette(bool(self.cfg.get("dark_mode", False)))
+        body = ttk.Frame(dv, padding=(20, 18))
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="文档翻译", style="Title.TLabel").pack(anchor="w")
+        desc = ttk.Label(
+            body,
+            text="按当前「文本翻译」页所选的源语言、目标语言与翻译引擎整篇翻译文档，"
+                 "完成后弹出保存对话框，并将前段预览同步载入文本区。",
+            style="Note.TLabel", wraplength=520, justify="left",
+        )
+        desc.pack(anchor="w", pady=(6, 14))
+        ui_platform.autowrap(desc, pad=48)
+
+        act = ttk.Frame(body)
+        act.pack(anchor="w", fill="x", pady=(0, 8))
+        self.doc_pick_btn = ttk.Button(
+            act, text="选择文档并翻译…", command=self._translate_doc_file, style="Accent.TButton"
+        )
+        self.doc_pick_btn.pack(side="left")
+        self.doc_cancel_btn = ttk.Button(act, text="取消翻译", command=self._cancel_doc)
+
+        self.doc_fmt_label = ttk.Label(
+            body,
+            text="当前支持格式：.txt / .md / .srt / .docx / .pdf（字幕保留时间轴，Word 保留段落结构，文字型 PDF 输出为 .txt）",
+            style="Note.TLabel", wraplength=520, justify="left",
+        )
+        self.doc_fmt_label.pack(anchor="w", pady=(2, 12))
+        ui_platform.autowrap(self.doc_fmt_label, pad=48)
+
+        self.doc_status_label = ttk.Label(
+            body, text="", foreground=pal["st_normal"], wraplength=520, justify="left"
+        )
+        self.doc_status_label.pack(anchor="w", fill="x", pady=(4, 0))
+        ui_platform.autowrap(self.doc_status_label, pad=48)
+
+    def _activate_content_view(self, target_frame, nav_key):
+        for v in (getattr(self, "text_view", None), getattr(self, "doc_view", None),
+                  getattr(self, "hist_win", None), getattr(self, "settings_win", None)):
+            if v is not None and v is not target_frame and v.winfo_manager():
+                v.pack_forget()
+        if target_frame is not None and not target_frame.winfo_manager():
+            target_frame.pack(fill="both", expand=True)
+        self.current_nav = nav_key
+        self._refresh_nav_style()
+
+    def switch_nav(self, key):
+        """切换主窗口左侧 5 项导航：text / doc / history / vocab / settings。"""
+        if key == "text":
+            self._activate_content_view(self.text_view, "text")
+        elif key == "doc":
+            self._activate_content_view(self.doc_view, "doc")
+        elif key == "history":
+            self.open_history(word_only=False)
+        elif key == "vocab":
+            self.open_vocab()
+        elif key == "settings":
+            self.open_settings()
+
+    def _refresh_nav_style(self):
+        if getattr(self, "nav_frame", None) is None:
+            return
+        dark = bool(self.cfg.get("dark_mode", False))
+        cute = bool(self.cfg.get("cute_theme", False)) and not dark
+        pal = color_palette(dark)
+        th = theme_colors(dark)
+        nav_bg = "#202124" if dark else (THEME_CUTE["bg"] if cute else "#EEF2F6")
+        sep_bg = pal["main_border"]
+        fam = getattr(self, "_font_family", self.font[0])
+        small = max(8, int(self.cfg.get("font_size", 11)) - 1)
         try:
-            self._save()
+            self.nav_frame.configure(bg=nav_bg)
+            self._nav_sep.configure(bg=sep_bg)
+            self._nav_title.configure(bg=nav_bg, fg=pal["main_accent"],
+                                      font=(fam, int(self.cfg.get("font_size", 11)), "bold"))
+            cur = getattr(self, "current_nav", "text")
+            for k, btn in self.nav_buttons.items():
+                active = (k == cur)
+                btn.configure(
+                    bg=pal["main_tint"] if active else nav_bg,
+                    fg=pal["main_accent"] if active else th["fg"],
+                    activebackground=pal["main_tint"],
+                    activeforeground=pal["main_accent"],
+                    font=(fam, small, "bold") if active else (fam, small),
+                )
         except Exception:
             pass
 
-    # ------------------------------------------------ 高级设置（按用途分类）
+    def _open_more_tools_menu(self):
+        """主窗口「更多工具 ▾」弹出菜单：收拢低频工具，保持主操作栏简洁。"""
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="⚖ 多引擎对照", command=self.open_compare)
+        menu.add_command(label="Aa 命名格式", command=self.open_case_tool)
+        menu.add_separator()
+        menu.add_command(label="网络检查", command=self.open_netcheck)
+        menu.add_command(label="离线语言包…", command=self._show_offline_packs)
+        menu.add_command(label="导入语言包…", command=self._import_packs)
+        self._more_tools_menu = menu
+        btn = self._more_tools_btn
+        menu.post(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+
+    # ------------------------------------------------ 高级设置（嵌入式视图，按用途分类）
     def _build_settings_win(self):
-        """高级设置窗口：创建后先隐藏，控件一直存在（托盘 / 快捷键随时可读写选项）。
+        """设置嵌入式视图：创建后先不挂载，控件一直存在（托盘 / 快捷键随时可读写选项）。
 
-        分类（v2.15.6 合并为 4 页）：常规（含托盘）/ 翻译（含历史）/ 取词 / 网络与快捷键（离线、代理、快捷键、关于）。
-        和主窗口共用同一批变量，两边的勾选永远同步。
+        分类：常规 / 翻译 / 取词 / 离线与网络 / 历史 / 托盘 / 快捷键与关于。
+        原主窗口「常用」区的开关全部归入对应分类页，不再另开 Toplevel。
         """
-        win = tk.Toplevel(self.root)
-        win.withdraw()
-        win.title("高级设置")
-        ui_platform.fit_window(win, 660, 600, 440, 400, parent=self.root)     # v2.13：按屏幕收缩、居中
-        win.protocol("WM_DELETE_WINDOW", self.close_settings)
-        win.bind("<Escape>", lambda e: self.close_settings())
-        try:
-            if IS_WIN:
-                win.iconbitmap(resource_path("app.ico"))
-        except Exception:
-            pass
+        win = _EmbeddedView(self.content_frame, on_withdraw=self.close_settings)
         self.settings_win = win
+        self.settings_view = win
 
         # v2.15.4：搜索设置（输入关键字，回车 / 选中结果就跳到那一页并高亮）
+        pal = color_palette(bool(self.cfg.get("dark_mode", False)))
+        self._settings_accent_bar = tk.Frame(win, height=3, bg=pal["settings_accent"],
+                                             bd=0, highlightthickness=0)
+        self._settings_accent_bar.pack(fill="x", side="top")
         sbar = ttk.Frame(win)
-        sbar.pack(fill="x", padx=10, pady=(10, 0))
+        sbar.pack(fill="x", padx=12, pady=(10, 0))
         ttk.Label(sbar, text="🔍").pack(side="left")
         self.settings_search_var = tk.StringVar()
         ent = ttk.Entry(sbar, textvariable=self.settings_search_var)
-        ent.pack(side="left", fill="x", expand=True, padx=(4, 6))
+        ent.pack(side="left", fill="x", expand=True, padx=(4, 4))
         self.settings_search_entry = ent
+        ttk.Button(sbar, text="✕", width=2,
+                   command=lambda: self.settings_search_var.set("")).pack(side="left", padx=(0, 6))
         self.settings_search_hint = ttk.Label(sbar, text="搜索设置（Ctrl+F）", style="Note.TLabel")
         self.settings_search_hint.pack(side="left")
         self.settings_results = tk.Listbox(win, height=0, activestyle="none", relief="flat",
@@ -3671,7 +4414,6 @@ class App:
         self.settings_results.bind("<Return>", lambda e: self._settings_search_go())
         self.settings_results.bind("<Double-Button-1>", lambda e: self._settings_search_go())
         self.settings_results.bind("<ButtonRelease-1>", lambda e: self._settings_search_go())
-        win.bind("<Control-f>", lambda e: (ent.focus_set(), ent.select_range(0, "end")))
         self._settings_hits = []
 
         nb = ttk.Notebook(win)
@@ -3681,38 +4423,20 @@ class App:
         self.settings_nb = nb
         self.settings_tabs = {}
 
-        # v2.15.6：页签从 7 个收成 4 个，相近的内容合并成同一页里的分组：
-        #   常规 = 常规 + 托盘；翻译 = 翻译 + 历史；取词；网络与快捷键 = 离线与网络 + 快捷键与关于。
-        # 旧的页签 key（tray / history / offline / about）仍然保留在 settings_tabs 里，指向合并后的页，
-        # 所以 open_settings("offline")、搜索跳转、记住上次页签等都照常工作。
-        self.settings_pages = []           # [(key, ScrollFrame)] 真正显示的页，按顺序
-        PAGE_OF = {"tray": "general", "history": "translate", "offline": "system", "about": "system"}
-        PAGE_TITLE = {"general": "常规", "translate": "翻译", "grab": "取词", "system": "网络与快捷键"}
-
         def tab(key, title):
             # v2.13：每页放进可滚动容器——小屏 / 大字号 / 高缩放下内容比窗口高时可以滚，不再被截断
-            page = PAGE_OF.get(key, key)
-            sf = self.settings_tabs.get(page)
-            if sf is None:
-                sf = ui_platform.ScrollFrame(nb, padding=14)
-                nb.add(sf, text=PAGE_TITLE.get(page, title))
-                self.settings_tabs[page] = sf
-                self.settings_pages.append((page, sf))
-                cur["merged"] = False
-            else:
-                cur["merged"] = True       # 合并进已有页：下一个分组标题前补一条分隔线
+            sf = ui_platform.ScrollFrame(nb, padding=14)
+            nb.add(sf, text=title)
             self.settings_tabs[key] = sf
             cur["tab"] = key
             return sf.body
 
         self._settings_index = []          # (tab_key, widget, 文字) 供搜索
         self._settings_deps = []           # (控件列表, 条件函数) 依赖关系置灰
-        cur = {"tab": None, "merged": False}
+        cur = {"tab": None}
 
         def section(parent, title, first=False):
             """分组小标题（苹果偏好设置式）：灰色粗体 + 细分隔线。"""
-            if first and cur.get("merged"):
-                first, cur["merged"] = False, False
             if not first:
                 ttk.Separator(parent).pack(fill="x", pady=(16, 6))
             lab = ttk.Label(parent, text=title, style="Section.TLabel")
@@ -3735,6 +4459,8 @@ class App:
         f = tab("general", "常规")
         section(f, "窗口", first=True)
         check(f, "窗口置顶", self.top_var, self._on_top, "翻译窗口始终显示在其他窗口上面。")
+        check(f, "点 × 最小化到任务栏", self.close_taskbar_var, self._on_close_taskbar,
+              "勾上时点窗口右上角 × 缩到任务栏；取消勾选时改为隐藏到托盘。")
         if IS_WIN:
             check(f, "开机自启（自动缩在任务栏）", self.auto_var, self._on_autostart,
                   "登录 Windows 后自动运行，并直接缩在任务栏，点任务栏图标即可打开，不打扰你。")
@@ -3994,6 +4720,8 @@ class App:
                   style="Note.TLabel", wraplength=500, justify="left").pack(anchor="w", pady=(2, 0))
 
         section(f, "结果显示")
+        check(f, "小窗跟随指针", self.mini_follow_var, self._on_mini_follow,
+              "开启后取词结果用跟随指针的小窗口显示；关闭则用普通气泡显示。")
         row = ttk.Frame(f)
         row.pack(anchor="w", pady=(6, 0))
         ttk.Label(row, text="取词结果显示：").pack(side="left")
@@ -4062,18 +4790,16 @@ class App:
 
         # 托盘
         f = tab("tray", "托盘")
-        section(f, "托盘图标", first=True)
+        section(f, "托盘", first=True)
         self.tray_state_label = ttk.Label(f, text="", style="Note.TLabel")
         self.tray_state_label.pack(anchor="w")
         check(f, "第一次隐藏到托盘时提示一次", self.tray_tip_var, self._save,
               "只在第一次弹出气泡，告诉你程序没退出、去哪里找回。")
         ttk.Label(f, text="托盘图标右键菜单：", font=self.ui_font).pack(anchor="w", pady=(16, 2))
-        ttk.Label(f, text="显示主窗口 / 截图翻译 / 整窗翻译 / 翻译剪贴板内容\n"
-                          "翻译工具：粘贴图片、翻译图片、翻译文档、语音输入、命名格式\n"
-                          "翻译成（切换目标语言）/ 翻译引擎 / 中英智能互译 / 双语对照 / 小窗跟随指针\n"
+        ttk.Label(f, text="显示主窗口 / 截图翻译 / 翻译剪贴板内容\n"
                           "指针取词、悬停取词、取词范围（可直接开关、切换）\n"
                           "监听剪贴板、窗口置顶、断网自动离线、开机自启\n"
-                          "翻译历史 / 高级设置 / 网络检查 / 离线语言包 / 退出",
+                          "高级设置 / 网络检查 / 离线语言包 / 退出",
                   style="Note.TLabel", justify="left").pack(anchor="w", padx=(12, 0))
         ttk.Label(f, text="单击托盘图标显示主窗口。", style="Note.TLabel").pack(anchor="w", pady=(8, 0))
 
@@ -4179,6 +4905,13 @@ class App:
                             "报「某个热键没反应」时直接把这段贴出来定位，不用来回问。",
                   style="Note.TLabel", wraplength=420, justify="left").pack(side="left", padx=8)
 
+        # 按使用频率重排标签页顺序（不改 tab key，外部 open_settings(key) 100% 兼容）
+        for idx, key in enumerate(("general", "translate", "grab", "offline", "history", "tray", "about")):
+            sf = self.settings_tabs.get(key)
+            if sf is not None:
+                nb.insert(idx, sf)
+
+        ttk.Separator(win).pack(fill="x", padx=10, pady=(2, 8))
         bar = ttk.Frame(win)
         bar.pack(fill="x", padx=10, pady=(0, 10))
         ttk.Button(bar, text="恢复默认设置", command=self._reset_settings).pack(side="left")
@@ -4186,7 +4919,7 @@ class App:
         ttk.Label(bar, text="勾选项改完立即生效；带「保存」按钮的（术语表 / 代理 / 快捷键）要点保存。",
                   style="Note.TLabel").pack(side="left", padx=10)
         # 标签页文字也进搜索索引
-        for key, sf in self.settings_pages:
+        for key, sf in self.settings_tabs.items():
             self._settings_index.append((key, None, nb.tab(sf, "text")))
         self._refresh_settings_deps()
 
@@ -4283,52 +5016,38 @@ class App:
     def _remember_settings_tab(self):
         try:
             cur = self.settings_nb.select()
-            for k, sf in self.settings_pages:
+            for k, sf in self.settings_tabs.items():
                 if str(sf) == cur:
                     self.cfg["settings_tab"] = k
         except Exception:
             pass
 
     def open_settings(self, tab=None):
-        win = self.settings_win
         self._refresh_tts_voices()   # 打开设置时才枚举已安装语音，不拖慢启动
         self._refresh_typing_ui()    # v2.15：每次打开设置都按授权状态刷新打字检测开关
         if tab is None:
             tab = self.cfg.get("settings_tab")        # v2.15.4：回到上次看的那一页
         if tab in self.settings_tabs:
             self.settings_nb.select(self.settings_tabs[tab])
-        g = ui_platform.clamp_geometry(self.cfg.get("settings_geometry") or "", win.winfo_screenwidth(),
-                                       win.winfo_screenheight()) if self.cfg.get("settings_geometry") else None
-        if g:
-            try:
-                win.geometry(g)
-            except Exception:
-                pass
         self._refresh_settings_deps()
-        win.deiconify()
-        win.lift()
-        win.attributes("-topmost", True)
-        if not self.top_var.get():
-            win.after(300, lambda: win.attributes("-topmost", False))
-        win.focus_force()
+        self._activate_content_view(self.settings_win, "settings")
 
     def _settings_then(self, fn):
-        """从高级设置里点整窗翻译 / 实时刷新：先收起设置窗口（别挡住目标），再执行。"""
+        """从设置视图里点整窗翻译 / 实时刷新：先切回文本视图，再执行。"""
         try:
-            self.settings_win.withdraw()
+            self.switch_nav("text")
         except Exception:
             pass
         fn()
 
     def close_settings(self):
         try:
-            self.cfg["settings_geometry"] = self.settings_win.geometry()
             self._remember_settings_tab()
             self.settings_search_var.set("")
             self._save()
         except Exception:
             pass
-        self.settings_win.withdraw()
+        self.switch_nav("text")
 
     def _on_mini_follow(self):
         """主窗口的「小窗跟随指针」开关：开 = 取词结果用跟随指针的小窗口，关 = 气泡。"""
@@ -4416,12 +5135,12 @@ class App:
                 norm = spec.strip().lower()
             except ValueError as e:
                 messagebox.showerror("快捷键无效", "「%s」无效：%s\n已恢复成原来的值。" % (spec, e),
-                                     parent=self.settings_win)
+                                     parent=self.root)
                 self._revert_hotkey_vars()
                 return False
             if norm in seen:
                 messagebox.showerror("快捷键重复", "「%s」和另一个快捷键重复了，请换一个组合。\n已恢复成原来的值。" % spec,
-                                     parent=self.settings_win)
+                                     parent=self.root)
                 self._revert_hotkey_vars()
                 return False
             seen.add(norm)
@@ -4470,7 +5189,7 @@ class App:
             self._fit_min_width()
         except Exception:
             pass
-        for w in (getattr(self, "src", None), getattr(self, "dst", None)):
+        for w in (getattr(self, "src", None), getattr(self, "dst", None), getattr(self, "hist_detail", None)):
             try:
                 if w is not None:
                     w.configure(font=self.font)
@@ -4478,6 +5197,11 @@ class App:
                 pass
         try:
             self.dict_label.configure(font=self.ui_font)
+            if getattr(self, "dict_pron_label", None) is not None:
+                self.dict_pron_label.configure(font=self.ui_font)
+            if getattr(self, "dict_frame", None) is not None and self.dict_frame.winfo_ismapped():
+                self._update_dict_area()
+            self._refresh_nav_style()
         except Exception:
             pass
         for pop, head_font in ((self.bubble, self.ui_font), (self.mini, (fam, 8))):
@@ -4535,7 +5259,7 @@ class App:
             self.status.configure(text="引擎 Key 已保存")
 
     def _clear_engine_keys(self):
-        if not messagebox.askyesno("清除 Key", "清除 DeepL / 百度 / 有道 的全部 Key？", parent=self.settings_win):
+        if not messagebox.askyesno("清除 Key", "清除 DeepL / 百度 / 有道 的全部 Key？", parent=self.root):
             return
         for v in self.key_vars.values():
             v.set("")
@@ -4787,7 +5511,31 @@ class App:
             self.render()
         except Exception:
             pass
+        self._apply_color_layers(dark)
         return True
+
+    def _apply_color_layers(self, dark):
+        """刷新主窗口晴空蓝、设置面板靛蓝紫、打字检测胶囊徽标与当前状态栏语义色。"""
+        pal = color_palette(dark)
+        try:
+            if getattr(self, "_main_accent_bar", None) is not None:
+                self._main_accent_bar.configure(bg=pal["main_accent"])
+            if getattr(self, "_settings_accent_bar", None) is not None:
+                self._settings_accent_bar.configure(bg=pal["settings_accent"])
+            style = ttk.Style()
+            style.configure("Title.TLabel", foreground=pal["main_accent"])
+            style.configure("Section.TLabel", foreground=pal["settings_accent"])
+        except Exception:
+            pass
+        self._refresh_nav_style()
+        self._refresh_typing_ui()
+        st = getattr(self, "_last_status_state", "normal")
+        try:
+            self.status.configure(foreground=pal.get("st_" + st, pal["st_normal"]))
+            if getattr(self, "doc_status_label", None) is not None:
+                self.doc_status_label.configure(foreground=pal.get("st_" + st, pal["st_normal"]))
+        except Exception:
+            pass
 
     def _apply_theme(self):
         """应用当前外观：深色 / 浅色。
@@ -4881,6 +5629,7 @@ class App:
             self.render()
         except Exception:
             pass
+        self._apply_color_layers(dark)
 
     # ------------------------------------------------ v2.7 术语表
     @staticmethod
@@ -4927,16 +5676,16 @@ class App:
             # 稳定性：术语表文件超过 1 MB 直接拒绝，不全读进内存。
             if os.path.getsize(path) > 1 << 20:
                 messagebox.showerror("导入术语表", "文件太大（超过 1 MB），已拒绝",
-                                     parent=self.settings_win)
+                                     parent=self.root)
                 return
             with open(path, "r", encoding="utf-8-sig") as f:
                 text = f.read()
         except Exception as e:      # noqa: BLE001
-            messagebox.showerror("导入术语表", "打不开文件：%s" % e, parent=self.settings_win)
+            messagebox.showerror("导入术语表", "打不开文件：%s" % e, parent=self.root)
             return
         pairs, skipped, err = glossary.load_glossary_json(text)
         if err:
-            messagebox.showerror("导入术语表", "文件不对：%s" % err, parent=self.settings_win)
+            messagebox.showerror("导入术语表", "文件不对：%s" % err, parent=self.root)
             return
         self.cfg["glossary"] = pairs
         glossary.set_active(pairs)
@@ -4956,7 +5705,7 @@ class App:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(glossary.dump_glossary_json(self.cfg.get("glossary", [])))
         except Exception as e:      # noqa: BLE001
-            messagebox.showerror("导出术语表", "保存失败：%s" % e, parent=self.settings_win)
+            messagebox.showerror("导出术语表", "保存失败：%s" % e, parent=self.root)
             return
         self.status.configure(text="术语表已导出 %d 对到 %s" % (
             len(self.cfg.get("glossary", [])), path))
@@ -4965,15 +5714,15 @@ class App:
     def _run_uninstaller(self):
         u = find_uninstaller()
         if not u:
-            messagebox.showinfo("卸载", install_info_text(), parent=self.settings_win)
+            messagebox.showinfo("卸载", install_info_text(), parent=self.root)
             return
         if not messagebox.askyesno("卸载", "确定要卸载%s吗？\n程序会先退出，然后打开卸载向导。" % APP_TITLE,
-                                   parent=self.settings_win):
+                                   parent=self.root):
             return
         try:
             os.startfile(u)               # noqa: S606  卸载向导会自己请求管理员权限
         except Exception as e:
-            messagebox.showerror("卸载", "无法启动卸载程序：%s" % e, parent=self.settings_win)
+            messagebox.showerror("卸载", "无法启动卸载程序：%s" % e, parent=self.root)
             return
         self.root.after(300, self.quit)   # 退出，释放互斥体和 exe 文件锁
 
@@ -5116,7 +5865,7 @@ class App:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(settings_io.export_settings(self.cfg))
         except Exception as e:      # noqa: BLE001
-            messagebox.showerror("导出设置", "保存失败：%s" % e, parent=self.settings_win)
+            messagebox.showerror("导出设置", "保存失败：%s" % e, parent=self.root)
             return
         self.status.configure(text="设置已导出到 %s" % path)
 
@@ -5130,17 +5879,17 @@ class App:
             # 稳定性：设置文件超过 1 MB 直接拒绝，不全读进内存。
             if os.path.getsize(path) > 1 << 20:
                 messagebox.showerror("导入设置", "文件太大（超过 1 MB），已拒绝",
-                                     parent=self.settings_win)
+                                     parent=self.root)
                 return
             with open(path, "r", encoding="utf-8-sig") as f:
                 text = f.read()
         except Exception as e:      # noqa: BLE001
-            messagebox.showerror("导入设置", "打不开文件：%s" % e, parent=self.settings_win)
+            messagebox.showerror("导入设置", "打不开文件：%s" % e, parent=self.root)
             return
         cfg, ignored, err = settings_io.import_settings(text, DEFAULTS)
         if err:
             messagebox.showerror("导入设置", "文件不对：%s\n没有应用任何设置。" % err,
-                                 parent=self.settings_win)
+                                 parent=self.root)
             return
         # H-04：导入文件要改网络出口（镜像域名 / 代理）时，先把变化列给用户确认，
         # 不同意则整份设置都不导入。proxy_pass 永远不被导入（见 settings_io）。
@@ -5154,7 +5903,7 @@ class App:
                 "这份设置文件要改动以下网络相关项（改了等于改了程序的网络出口，"
                 "流量可能被引到别的服务器）：\n\n%s\n\n确定应用吗？不同意则整份设置都不导入。"
                 % detail,
-                parent=self.settings_win)
+                parent=self.root)
             if not ok:
                 self.status.configure(text="已取消导入设置（网络出口未改动）")
                 return
@@ -5234,7 +5983,7 @@ class App:
 
     def _reset_settings(self):
         if not messagebox.askyesno("恢复默认设置", "把高级设置里的选项恢复成默认值？\n（不影响开机自启、翻译引擎和语言）",
-                                   parent=self.settings_win):
+                                   parent=self.root):
             return
         d = DEFAULTS
         self.top_var.set(d["top"]); self.watch_var.set(d["watch"]); self.smart_var.set(d["smart"])
@@ -5359,7 +6108,7 @@ class App:
         self._hist_update_info()
         self._hist_refresh()
 
-    # ---- 历史窗口
+    # ---- 历史与生词本（嵌入式视图）
     def open_history(self, fav_only=None, word_only=None):
         if self.hist_win is None or not self.hist_win.winfo_exists():
             self._hist_build()
@@ -5367,26 +6116,16 @@ class App:
             self.hist_fav.set(bool(fav_only))
         if word_only is not None:
             self.hist_word_only.set(bool(word_only))
+        else:
+            self.hist_word_only.set(False)
+        nav_key = "vocab" if self.hist_word_only.get() else "history"
+        self._activate_content_view(self.hist_win, nav_key)
         self._hist_refresh()
-        win = self.hist_win
-        win.deiconify()
-        win.lift()
-        win.attributes("-topmost", True)
-        if not self.top_var.get():
-            win.after(300, lambda: win.attributes("-topmost", False))
 
     def _hist_build(self):
-        win = tk.Toplevel(self.root)
-        win.title("翻译历史")
-        ui_platform.fit_window(win, 800, 560, 520, 380, parent=self.root)
-        win.protocol("WM_DELETE_WINDOW", win.withdraw)
-        win.bind("<Escape>", lambda e: win.withdraw())
-        try:
-            if IS_WIN:
-                win.iconbitmap(resource_path("app.ico"))
-        except Exception:
-            pass
+        win = _EmbeddedView(self.content_frame, on_withdraw=lambda: self.switch_nav("text"))
         self.hist_win = win
+        self.hist_view = win
         self.hist_rows = {}
         self._hist_timer = None
 
@@ -5396,6 +6135,7 @@ class App:
         self.hist_q = tk.StringVar()
         ent = ttk.Entry(top, textvariable=self.hist_q)
         ent.pack(side="left", fill="x", expand=True, padx=6)
+        self.hist_search_entry = ent
         ttk.Button(top, text="✕", width=2,
                    command=lambda: self.hist_q.set("")).pack(side="left")
         self.hist_fav = tk.BooleanVar(value=False)
@@ -5406,7 +6146,6 @@ class App:
         self.hist_count = ttk.Label(top, text="", foreground="#5b6676")
         self.hist_count.pack(side="right", padx=(8, 0))
         self.hist_q.trace_add("write", lambda *a: self._hist_search_later())
-        ent.focus_set()
 
         mid = ttk.PanedWindow(win, orient="vertical")
         mid.pack(fill="both", expand=True, padx=10, pady=4)
@@ -5469,6 +6208,11 @@ class App:
     def _hist_refresh(self):
         if self.hist_win is None or not self.hist_win.winfo_exists():
             return
+        if getattr(self, "current_nav", "") in ("history", "vocab") and getattr(self, "hist_word_only", None) is not None:
+            want_nav = "vocab" if self.hist_word_only.get() else "history"
+            if self.current_nav != want_nav:
+                self.current_nav = want_nav
+                self._refresh_nav_style()
         keep = set(self.hist_tv.selection())
         # v2.8：搜索由纯函数 filter_history 在内存里筛（整个 query 当一个子串，
         # 大小写不敏感），再和「只看收藏」「只看单词」叠加；SQL 只按收藏筛。
@@ -5521,6 +6265,7 @@ class App:
         self.detected = r["sl"] or ""
         self._req = (self.seq, r["src"], r["req_sl"], r["req_tl"], r["kind"])
         self.render()
+        self._update_dict_area()
         self.status.configure(text="%s → %s · 来自历史记录" % (
             lang_name(r["sl"]) if r["sl"] else "?", lang_name(r["tl"]) if r["tl"] else "?"))
 
@@ -5556,15 +6301,14 @@ class App:
         rows = self._hist_selected_rows()
         if not rows:
             return
-        if not messagebox.askyesno("删除记录", "删除选中的 %d 条记录？" % len(rows), parent=self.hist_win):
+        if not messagebox.askyesno("删除记录", "删除选中的 %d 条记录？" % len(rows), parent=self.root):
             return
         self.history.delete([r["id"] for r in rows])
         self._hist_refresh()
         self._hist_update_info()
 
     def _hist_clear(self):
-        parent = self.hist_win if (self.hist_win is not None and self.hist_win.winfo_exists()
-                                   and self.hist_win.winfo_viewable()) else self.settings_win
+        parent = self.root
         n, nfav = self.history.count(), self.history.count(True)
         if n - nfav <= 0:
             messagebox.showinfo("清空历史", "没有可清空的记录（收藏的会保留）。", parent=parent)
@@ -5577,8 +6321,7 @@ class App:
         self._hist_update_info()
 
     def _hist_export(self, rows=None):
-        parent = self.hist_win if (self.hist_win is not None and self.hist_win.winfo_exists()
-                                   and self.hist_win.winfo_viewable()) else self.settings_win
+        parent = self.root
         path = filedialog.asksaveasfilename(
             parent=parent, title="导出翻译记录", defaultextension=".csv",
             initialfile="翻译记录-%s" % time.strftime("%Y%m%d"),
@@ -5613,6 +6356,20 @@ class App:
             self.engine_hint.configure(text="Google 免费端点" + ("" if offline_engine.runtime_present() else " · 点「离线语言包…」可下载离线组件"))
 
     # ------------------------------------------------ 在线安装离线翻译组件（标准版）
+    @staticmethod
+    def _rt_preset_label(replace):
+        """镜像替换串属于哪个预设（下拉框显示用）；手动填的返回 ''（不属于任何预设）。"""
+        for label, val in runtime_installer.MIRROR_PRESETS:
+            if val == (replace or ""):
+                return label
+        return ""
+
+    def _rt_preset_selected(self, _event=None):
+        for label, val in runtime_installer.MIRROR_PRESETS:
+            if label == self.rt_mirror_preset.get():
+                self.rt_mirror.set(val)
+                return
+
     def _offer_runtime_install(self):
         ok, why = runtime_installer.supported()
         if not ok:
@@ -5637,6 +6394,7 @@ class App:
         win.transient(self.root)
         self.rt_win = win
         self.rt_busy, self.rt_cancel = True, False
+        self._rt_closed = False          # 2.15.9：用户在取消中强行关了窗口就记下来，后台装完不再弹对话框
         self._rt_speed = {"label": None, "t": 0.0, "done": 0, "v": 0.0}
         _l = ttk.Label(win, text="正在下载离线翻译组件（numpy、ctranslate2 等）。下载中途断网可再次点击，会接着下。",
                        wraplength=580)
@@ -5649,10 +6407,18 @@ class App:
         ui_platform.autowrap(self.rt_msg)
         mrow = ttk.Frame(win)
         mrow.pack(fill="x", padx=12)
-        ttk.Label(mrow, text="镜像（可选）").pack(side="left")
+        ttk.Label(mrow, text="镜像").pack(side="left")
+        self.rt_mirror_preset = tk.StringVar(value=self._rt_preset_label(self.cfg.get("pack_mirror", "")))
+        _preset = ttk.Combobox(mrow, textvariable=self.rt_mirror_preset, state="readonly",
+                               values=[label for label, _ in runtime_installer.MIRROR_PRESETS], width=38)
+        _preset.pack(side="left", padx=(6, 0))
+        _preset.bind("<<ComboboxSelected>>", self._rt_preset_selected)
         self.rt_mirror = tk.StringVar(value=self.cfg.get("pack_mirror", ""))
-        ttk.Entry(mrow, textvariable=self.rt_mirror).pack(side="left", fill="x", expand=True, padx=6)
-        ttk.Label(win, text="连不上 PyPI 时填，如 pypi.org=镜像域名;files.pythonhosted.org=镜像域名",
+        _entry = ttk.Entry(mrow, textvariable=self.rt_mirror)
+        _entry.pack(side="left", fill="x", expand=True, padx=6)
+        _entry.bind("<KeyRelease>",
+                    lambda _e: self.rt_mirror_preset.set(self._rt_preset_label(self.rt_mirror.get())))
+        ttk.Label(win, text="下载慢时选个镜像（只换轮子下载地址，查询仍走 PyPI）；也可手动填，如 files.pythonhosted.org=镜像域名",
                   foreground="#8a93a2", wraplength=580).pack(anchor="w", padx=12, pady=(2, 0))
         brow = ttk.Frame(win)
         brow.pack(fill="x", padx=12, pady=12, side="bottom")
@@ -5668,6 +6434,7 @@ class App:
 
     def _rt_start(self):
         self.rt_busy, self.rt_cancel = True, False
+        self._rt_closed = False
         self.rt_retry.configure(state="disabled")
         self.rt_btn.configure(text="取消")
         self.rt_bar.configure(value=0)
@@ -5681,7 +6448,8 @@ class App:
                 versions = runtime_installer.install(
                     _runtime_dir(), replace=mirror,
                     progress=lambda i, n, fn, d, t: self.q.put(("rt_prog", i, n, fn, d, t)),
-                    cancelled=lambda: self.rt_cancel)
+                    cancelled=lambda: self.rt_cancel,
+                    status=lambda s: self.q.put(("rt_prog", -1, 0, s, 0, 0)))
                 self.q.put(("rt_prog", -1, 0, "正在检查组件能否加载…", 0, 0))
                 runtime_installer.activate(_runtime_dir())
                 runtime_installer.verify_import()
@@ -5694,8 +6462,16 @@ class App:
 
     def _rt_cancel_or_close(self):
         if self.rt_busy:
-            self.rt_cancel = True
-            self.rt_msg.configure(text="正在取消…（已下载的部分会保留）")
+            if self.rt_cancel:
+                # 2.15.9：已经在取消中了，再点一次（或点右上角 ×）就直接关窗口，
+                # 不用干等后台线程；后台是 daemon 线程，随程序退出结束；装完不再弹对话框。
+                self._rt_closed = True
+                if self._rt_alive():
+                    self.rt_win.destroy()
+            else:
+                self.rt_cancel = True
+                self.rt_msg.configure(text="正在取消…（已下载的部分会保留）")
+                self.rt_btn.configure(text="关闭")
         elif self._rt_alive():
             self.rt_win.destroy()
 
@@ -5728,6 +6504,8 @@ class App:
             self._update_engine_hint()
             if self._rt_alive():
                 self.rt_win.destroy()
+            if getattr(self, "_rt_closed", False):
+                return          # 2.15.9：用户在取消中强行关了窗口，别再自动弹语言包对话框
             self._show_offline_packs()
             self._show_pack_download()          # 接着就是下载语言包
             return
@@ -6228,11 +7006,28 @@ class App:
                     "停顿 %d 毫秒只作兜底；密码框 / 终端 / 敏感内容不翻译。%s。" % (self.cfg.get("typing_pause_ms", 1000), lic))
         return "打字检测翻译：已关闭（默认）。开启后在别的软件里打字时自动翻译。%s。" % lic
 
-    def _refresh_typing_ui(self):
-        """v2.15：按授权状态刷新打字检测开关（置灰 / 放开）与状态说明。
-        试用还没用过：开关放开，点一下就开始 7 天试用；试用完又没买：置灰，
-        只能点旁边的「升级到专业版」按钮。"""
+    def _on_typing_badge_click(self):
+        """主窗口「打字即译」徽章点击：已授权/试用中跳转取词设置，否则引导 7 天试用或激活。"""
+        if license.typing_allowed(self.cfg):
+            self.open_settings("grab")
+        else:
+            self._show_license_dialog()
+
+    def _set_status(self, text, state="normal"):
+        """统一设置主窗口状态栏文字与语义色：
+        state ∈ ('normal', 'translating', 'success', 'error', 'offline', 'trial')。"""
+        pal = color_palette(bool(self.cfg.get("dark_mode", False)))
+        fg = pal.get("st_" + state, pal["st_normal"])
+        self._last_status_state = state
         try:
+            self.status.configure(text=text, foreground=fg)
+        except Exception:
+            pass
+
+    def _refresh_typing_ui(self):
+        """按授权状态刷新打字检测开关、主窗口彩色胶囊徽标（开=翡翠绿 / 试用=紫罗兰 / 关=灰蓝）与说明。"""
+        try:
+            st = license.status_of(self.cfg)
             allowed = license.typing_allowed(self.cfg)
             trial_ok = license.trial_available(self.cfg)
             cb = getattr(self, "typing_check", None)
@@ -6240,6 +7035,28 @@ class App:
                 cb.configure(state="normal" if (allowed or trial_ok) else "disabled")
             if getattr(self, "typing_status_label", None) is not None:
                 self.typing_status_label.configure(text=self._typing_status_text())
+            badge = getattr(self, "typing_badge", None)
+            if badge is not None:
+                pal = color_palette(bool(self.cfg.get("dark_mode", False)))
+                on = bool(self.cfg.get("typing", False)) and allowed
+                if on and st == "trial":
+                    badge.configure(
+                        text="打字即译：试用中",
+                        bg=pal["badge_trial_bg"], fg=pal["badge_trial_fg"],
+                        highlightbackground=pal["badge_trial_bd"],
+                    )
+                elif on:
+                    badge.configure(
+                        text="打字即译：开",
+                        bg=pal["badge_on_bg"], fg=pal["badge_on_fg"],
+                        highlightbackground=pal["badge_on_bd"],
+                    )
+                else:
+                    badge.configure(
+                        text="打字即译：关",
+                        bg=pal["badge_off_bg"], fg=pal["badge_off_fg"],
+                        highlightbackground=pal["badge_off_bd"],
+                    )
         except Exception:
             pass
 
@@ -6309,7 +7126,8 @@ class App:
 
     def _on_typing_opt(self):
         """打字检测翻译开关 / 范围改动：保存；关闭时立即停监听、清空缓冲
-        （隐私优先）；开启后重启生效（与全局快捷键的配置方式一致）。
+        （隐私优先）；开启后立即启动监听（v2.15.6：以前要重启才生效，
+        钩子装不上时连重试的机会都没有）。
         v2.15：专业版功能 —— 未激活时打开开关先给 7 天试用（只给一次），
         试用用完又没买就弹激活框、开关打回去。"""
         self.cfg["typing_scope"] = TYPING_SCOPE_CODES.get(self.typing_scope_var.get(), "word")
@@ -6327,6 +7145,8 @@ class App:
         self._save()
         if not self.typing_var.get():
             self._stop_typing()
+        else:
+            self._start_typing()  # v2.15.6：打开立即启动（已在监听时内部直接返回）
         self._refresh_typing_ui()
         self._refresh_tray_state()
 
@@ -6436,9 +7256,14 @@ class App:
             return None
         return None if sl == "auto" else sl
 
+    HOVER_MIN_INTERVAL = 0.6        # 两次真实 OCR 之间的最小冷却间隔（秒），防高频 OCR 拉满 CPU
+
     def _hover_blocked(self, pos):
-        """鼠标正压在本程序自己的「译文 / 原文 / 历史详情」文本框、弹窗或截图译文层上时不取词，
-        避免自己取自己、越翻越多。本程序的按钮、标签、菜单文字照常能取。"""
+        """鼠标正压在本程序文本框、弹窗、悬停阅读中的小窗、或正按住鼠标拖动时不取词。"""
+        if _mouse_buttons_down_win():
+            return True
+        if getattr(self.mini, "_hovering", False):
+            return True
         try:
             ov = self.shot_overlay
             if ov is not None and ov.winfo_exists():
@@ -6452,7 +7277,15 @@ class App:
             return True
         try:
             top = w.winfo_toplevel()
-            return top in (self.bubble.win, self.mini.win, getattr(self.spinner, "win", None))
+            if top is self.root and getattr(self, "current_nav", "text") != "text":
+                return True
+            own_pops = (
+                self.bubble.win, self.mini.win, getattr(self.spinner, "win", None),
+                getattr(self, "settings_win", None), getattr(self, "hist_win", None),
+                getattr(self, "net_win", None), getattr(self, "pack_win", None),
+                getattr(self, "dl_win", None), getattr(self, "compare_win", None),
+            )
+            return top in own_pops
         except Exception:
             return False
 
@@ -6479,14 +7312,25 @@ class App:
         # v2.15.2：手抖 3px 以内不算移动，否则鼠标轻微晃动会一直重置计时、永远取不到词
         moved = last is None or abs(pos[0] - last[0]) > 3 or abs(pos[1] - last[1]) > 3
         if moved:
+            if getattr(self, "_hover_busy", False):
+                # 指针移走后立即作废在途 OCR，避免慢 OCR 返回后弹出过期气泡
+                self._hover_gen = getattr(self, "_hover_gen", 0) + 1
+                try:
+                    self.spinner.stop()
+                except Exception:
+                    pass
+                self.mini.restore()
             self.hover_last, self.hover_since, self.hover_fired = pos, now, False
             return
-        if self.hover_fired:
+        if self.hover_fired or getattr(self, "_hover_busy", False):
             return
         wait = self.cfg.get("hover_ms", 800)
         if self.hover_win_var.get():
             wait = max(wait, 1200)
         if (now - self.hover_since) * 1000 < wait:
+            return
+        # 冷却节流：距离上次真实 OCR 不足 HOVER_MIN_INTERVAL 时延后一拍再触发，防止 CPU 飙升
+        if not self.hover_win_var.get() and (now - getattr(self, "_hover_last_ocr_ts", 0.0)) < self.HOVER_MIN_INTERVAL:
             return
         self.hover_fired = True
         if self.hover_win_var.get():
@@ -6508,51 +7352,116 @@ class App:
                 pass
 
     def _on_hover(self, pos):
+        if getattr(self, "_hover_busy", False):
+            return
+        self._hover_busy = True
+        self._hover_gen = getattr(self, "_hover_gen", 0) + 1
+        gen = self._hover_gen
         self.grab_mode = "hover"
         self.grab_xy = pos
-        self.mini.hide_for_capture()            # 小窗口别被截进 OCR
+        mini_was_visible = self.mini.alive() and self.mini.hidden_at is None
+        if mini_was_visible:
+            self.mini.hide_for_capture()            # 只有小窗口真在显示时才隐藏，避免无谓等 70ms
         scope = SCOPE_CODES.get(self.scope_cb.get(), "word")     # 在 Tk 线程里读，别在 worker 里碰 Tk
         bw, bh = self._OCR_BOX.get(scope, self._OCR_BOX["word"])
         self.spinner.start(pos, "识别中…", avoid=(bw // 2, bh // 2))
         lang = self._ocr_lang()
         bounds = screen_bounds() or (0, 0, self.root.winfo_screenwidth(),
                                      self.root.winfo_screenheight())
-        threading.Thread(target=self._hover_worker, args=(pos, scope, lang, bounds),
-                         daemon=True).start()
+        threading.Thread(
+            target=self._hover_worker,
+            args=(pos, scope, lang, bounds, gen, mini_was_visible),
+            daemon=True,
+        ).start()
 
     # 各范围截光标周围多大一块去 OCR：单词一小块就够，整行要横向更宽，整段要纵向更高
     _OCR_BOX = {"word": (420, 110), "line": (900, 90), "paragraph": (900, 560)}
 
-    def _ocr_pick(self, pos, scope, lang=None, bounds=None):
+    @staticmethod
+    def _patch_crc(pos, bounds):
+        """截取光标周围 32×32 小块算 CRC32，用于校验 HoverCache 是否因页面滚动失效。"""
+        try:
+            x, y, w, h = screen_win.clamp_region(pos[0] - 16, pos[1] - 16, 32, 32, bounds)
+            _cw, _ch, bgra = screen_win.capture_region(x, y, w, h)
+            return zlib.crc32(bgra)
+        except Exception:
+            return None
+
+    def _ocr_pick(self, pos, scope, lang=None, bounds=None, mini_was_visible=None):
         """截光标周围一块屏幕，用系统 OCR 取光标处的单词 / 整行 / 整段；取不到返回 None。
 
-        只在工作线程里调用，不碰 Tk：lang（OCR 语言）与 bounds（屏幕范围）
-        必须由调用它的 Tk 线程在启动 worker 之前读好传进来（v2.7 修复：
-        之前这里在 worker 线程里调 self._ocr_lang() → _codes() 读下拉框，
-        以及 winfo_screenwidth()，Tk 控件不是线程安全的）。
+        优化点：
+        1) 仅当小窗口刚被隐藏时才等待 70ms 重绘；
+        2) 优先走区域级空间缓存（HoverRegionCache + 像素 CRC32）：同一静态区域内
+           移到邻近词直接内存取词，零 PowerShell 启动；
+        3) 光标周围纯色空白区（_is_blank_bgra）<1ms 直接跳过 OCR；
+        4) 按线程 ID 使用独立临时文件 hover_<tid>.bmp，消除并发覆盖冲突。
         """
         if not ocr_win.ocr_available():
             raise ocr_win.OcrError("系统 OCR 不可用：Windows 需要 PowerShell 5.1 和 winocr.ps1；"
                                    "macOS / Linux 需要先安装 tesseract")
         bounds = bounds or screen_bounds() or (0, 0, 1920, 1080)
+        if mini_was_visible is None:
+            mini_was_visible = self.cfg.get("popup_mode") == "mini"
+        if mini_was_visible:
+            time.sleep(0.07)                    # 等隐藏小窗口的重绘完成再截屏
+
+        rcache = getattr(self, "_hover_region_cache", None)
+        scale = 2 if scope in ("word", "line") else 1
+
+        # 1) 尝试区域级空间复用缓存（同区域、像素 CRC 未变则直接内存定位，免启 OCR）
+        if rcache is not None and hasattr(screen_win, "capture_region"):
+            ent = rcache.find_covering(pos, scope, lang)
+            if ent is not None:
+                try:
+                    ex, ey, ew, eh = ent["rect"]
+                    es = ent["scale"]
+                    _cw, _ch, ebgra = screen_win.capture_region(ex, ey, ew, eh, scale=es) if es > 1 else screen_win.capture_region(ex, ey, ew, eh)
+                    if zlib.crc32(ebgra) == ent["crc"]:
+                        rx, ry = (pos[0] - ex) * es, (pos[1] - ey) * es
+                        if scope in ("line", "paragraph"):
+                            return ocr_win.pick_text_at(ent["items"], rx, ry, scope)
+                        return ocr_win.pick_word_at(ent["items"], rx, ry)
+                except Exception:
+                    pass
+
         bw, bh = self._OCR_BOX.get(scope, self._OCR_BOX["word"])
         x, y, w, h = screen_win.clamp_region(pos[0] - bw // 2, pos[1] - bh // 2, bw, bh, bounds)
         os.makedirs(DATA_DIR, exist_ok=True)
-        tmp = os.path.join(DATA_DIR, "hover.bmp")
-        if self.cfg.get("popup_mode") == "mini":
-            time.sleep(0.07)                    # 等隐藏小窗口的重绘完成再截屏
-        # 按钮 / 菜单这类小号界面字，放大 2 倍后系统 OCR 才认得出；整段区域大，不放大
-        scale = 2 if scope in ("word", "line") else 1
-        if scale > 1:
-            screen_win.capture_file(tmp, x, y, w, h, scale=scale)
-        else:
-            screen_win.capture_file(tmp, x, y, w, h)
+        tmp = os.path.join(DATA_DIR, "hover_%d.bmp" % threading.get_ident())
+
+        # 2) 优先走内存截图：顺带做空白区快筛 + 写区域缓存；非 Windows 或单测打桩时回落 capture_file
+        crc, captured_via_mem = None, False
+        if hasattr(screen_win, "capture_region") and hasattr(screen_win, "save_bmp"):
+            try:
+                cw, ch, bgra = (screen_win.capture_region(x, y, w, h, scale=scale)
+                                if scale > 1 else screen_win.capture_region(x, y, w, h))
+                rx, ry = (pos[0] - x) * scale, (pos[1] - y) * scale
+                if _is_blank_bgra(bgra, cw, ch, rx, ry, half_w=40 * scale, half_h=20 * scale):
+                    return None                 # 空白纯色背景：直接跳过 OCR，省 CPU
+                crc = zlib.crc32(bgra)
+                screen_win.save_bmp(tmp, cw, ch, bgra)
+                captured_via_mem = True
+            except Exception:
+                captured_via_mem = False
+
+        if not captured_via_mem:
+            if scale > 1:
+                screen_win.capture_file(tmp, x, y, w, h, scale=scale)
+            else:
+                screen_win.capture_file(tmp, x, y, w, h)
+
+        self._hover_last_ocr_ts = time.time()
         try:
             rx, ry = (pos[0] - x) * scale, (pos[1] - y) * scale
             if scope in ("line", "paragraph"):
                 lines = ocr_win.ocr_lines(tmp, lang=lang)
+                if rcache is not None and crc is not None:
+                    rcache.put((x, y, w, h), scale, scope, lang, crc, lines)
                 return ocr_win.pick_text_at(lines, rx, ry, scope)
             words = ocr_win.ocr_words(tmp, lang=lang)
+            if rcache is not None and crc is not None:
+                rcache.put((x, y, w, h), scale, scope, lang, crc, words)
             return ocr_win.pick_word_at(words, rx, ry)
         finally:
             try:
@@ -6560,35 +7469,42 @@ class App:
             except Exception:
                 pass
 
-    def _hover_worker(self, pos, scope="word", lang=None, bounds=None):
-        # 先走截图 OCR：认出光标处的单词 / 整行 / 整段。这条路不依赖软件本身
-        # 是否支持选词，图片 / 游戏 / 扫描 PDF 里也能用。
-        # 2 秒缓存：指针静止时不再重复 OCR（见 HoverCache）。
+    def _hover_worker(self, pos, scope="word", lang=None, bounds=None, gen=None, mini_was_visible=None):
+        """悬停取词后台线程：受 _hover_busy 与代际号 gen 保护，指针移走后直接丢弃过期结果。"""
         word, ibeam = None, False
-        hit, cached = self._hover_cache.get(pos, scope)
-        if hit is True:
-            word = cached
-        else:
-            self._hover_ocr_err = ""            # v2.13：每次重新识别前清掉旧错误，免得「这里没字」被误报成 OCR 故障
-            try:
-                word = self._ocr_pick(pos, scope, lang, bounds)
-            except Exception as e:      # noqa: BLE001  OCR 失败不报错、不弹状态，
-                word = None              # 悬停是后台静默取词，失败就退回双击取词，
-                self._hover_ocr_err = str(e)[:200]   # 原因记下来，方便查问题
-            self._hover_cache.put(pos, scope, word)
-            if hit is not True and word:
+        try:
+            if gen is not None and gen != getattr(self, "_hover_gen", gen):
+                return
+            pixel_hash = self._patch_crc(pos, bounds) if (bounds and self._hover_cache._store) else None
+            hit, cached = self._hover_cache.get(pos, scope, pixel_hash=pixel_hash)
+            if hit is True:
+                word = cached
+            else:
                 self._hover_ocr_err = ""
-                self._hover_err_shown = None
-        if not word:
-            try:
-                ibeam = cursor_is_ibeam_win()
-            except Exception:
-                ibeam = False
-        self.q.put(("hover_ocr", word, pos, ibeam))
-        if not word and self._hover_ocr_err:
-            # v2.13：OCR 本身出错（不是「这里没字」）时让用户看得到原因，不再一声不响
-            self.q.put(("hover_err", self._hover_ocr_err, pos))
-
+                try:
+                    word = self._ocr_pick(pos, scope, lang, bounds, mini_was_visible=mini_was_visible)
+                except Exception as e:      # noqa: BLE001
+                    log_crash("hover_worker _ocr_pick failed:\n" + traceback.format_exc())
+                    word = None
+                    self._hover_ocr_err = str(e)[:200]
+                if gen is not None and gen != getattr(self, "_hover_gen", gen):
+                    return
+                self._hover_cache.put(pos, scope, word, pixel_hash=pixel_hash)
+                if word:
+                    self._hover_ocr_err = ""
+                    self._hover_err_shown = None
+            if gen is not None and gen != getattr(self, "_hover_gen", gen):
+                return
+            if not word:
+                try:
+                    ibeam = cursor_is_ibeam_win()
+                except Exception:
+                    ibeam = False
+            self.q.put(("hover_ocr", word, pos, ibeam))
+            if not word and self._hover_ocr_err:
+                self.q.put(("hover_err", self._hover_ocr_err, pos))
+        finally:
+            self._hover_busy = False
     def start_screenshot(self):
         """截图翻译：框选屏幕任意区域 → 系统 OCR 认字 → 翻译。"""
         if not IS_WIN:
@@ -7298,8 +8214,8 @@ class App:
                 os.chmod(CONFIG_PATH, 0o600)
             except OSError:
                 pass
-        except Exception:
-            pass
+        except Exception as e:      # noqa: BLE001
+            log_crash("save config failed: %r\n%s" % (e, traceback.format_exc()))
         set_proxy_url(proxy_url(self.cfg))   # v2.9：保存后立刻按新配置决定走不走代理
         set_engine_keys(self.cfg)             # v2.15.4
         self._update_engine_hint()
@@ -7355,9 +8271,11 @@ class App:
         self.src.insert("1.0", text)
         self.src.edit_modified(False)
         self.src.edit_reset()
+        self._hide_dict()
 
     def _set_dst_error(self, text):
         self.pairs = []
+        self._hide_dict()
         th = theme_colors(bool(self.cfg.get("dark_mode", False)))
         self.dst.configure(state="normal", foreground=th["error"])
         self.dst.delete("1.0", "end")
@@ -7388,19 +8306,21 @@ class App:
                 shown += 1
             t.insert("end", "".join(chunk))
         else:
+            args = []
             for s_, d in self.pairs:
                 if not s_ and not d:
                     if used + 1 > self.RENDER_MAX_CHARS:
                         break
-                    t.insert("end", "\n")
+                    args.extend(("\n", ""))
                     used += 1
                 else:
                     if used + len(s_) + len(d) + 3 > self.RENDER_MAX_CHARS:
                         break
-                    t.insert("end", s_ + "\n", "src")
-                    t.insert("end", d + "\n\n")
+                    args.extend((s_ + "\n", "src", d + "\n\n", ""))
                     used += len(s_) + len(d) + 3
                 shown += 1
+            if args:
+                t.insert("end", *args)
         if shown < len(self.pairs):
             t.insert("end", "\n……（窗口里只显示前 %d 段，后面还有 %d 段没有显示；"
                             "「复制译文」和保存的文件里是完整译文）\n" % (shown, len(self.pairs) - shown))
@@ -7421,6 +8341,7 @@ class App:
         if not self.src.edit_modified():
             return
         self.src.edit_modified(False)
+        self._hide_dict()
         if self.timer:
             self.root.after_cancel(self.timer)
         self.timer = self.root.after(350, self.translate_now)
@@ -7540,20 +8461,33 @@ class App:
             self._tts_kind = "dst"
         return ok
 
-    # ---- v2.6 词典区（只对 Google 引擎、单个词或短词组显示） ----
+    # ---- v2.6 / B1 词典结构化面板（只对 Google 引擎、单个词或短词组显示） ----
     def _hide_dict(self):
         try:
-            if self.dict_frame.winfo_ismapped():
+            if getattr(self, "dict_label", None) is not None:
+                self.dict_label.configure(text="")
+            if getattr(self, "dict_pron_label", None) is not None:
+                self.dict_pron_label.configure(text="")
+            for body in (getattr(self, "dict_defs_body", None), getattr(self, "dict_ex_body", None)):
+                if body is not None:
+                    for ch in list(body.winfo_children()):
+                        ch.destroy()
+            for sec in (getattr(self, "dict_pron_frame", None),
+                        getattr(self, "dict_defs_frame", None),
+                        getattr(self, "dict_ex_frame", None)):
+                if sec is not None and sec.winfo_manager():
+                    sec.pack_forget()
+            if self.dict_frame.winfo_manager():
                 self.dict_frame.pack_forget()
         except Exception:
             pass
 
     def _update_dict_area(self):
-        """主窗口翻译成功后，按当前请求决定词典区显不显示。
+        """主窗口翻译成功后，按当前请求决定词典结构化面板显不显示。
 
         只显示一种情况：Google 引擎 + 输入是单个词或短词组 + 上次 Google
-        响应里真有词典或 transliteration。解析不到就整块隐藏，不报错、
-        不显示空框。transliteration 只取响应里真有的字段，绝不自己编拼音。
+        响应里真有词典 / transliteration / 例句。分读音、释义、例句三节，每节有数据
+        才显示、无数据整节隐藏；全部为空时整块隐藏，绝不编造拼音或例句。
         """
         req = self._req
         if not req or req[4] != "main":
@@ -7567,25 +8501,89 @@ class App:
         if (_LAST_GOOGLE.get("text") == src and _LAST_GOOGLE.get("sl") == sl
                 and _LAST_GOOGLE.get("tl") == tl):
             raw = _LAST_GOOGLE.get("data")
-        parsed = parse_dict(raw) if raw is not None else {"entries": [], "translit": ""}
-        if not parsed["entries"] and not parsed["translit"]:
+        parsed = parse_dict(raw) if raw is not None else {"entries": [], "translit": "", "examples": []}
+        entries = parsed.get("entries") or []
+        translit = parsed.get("translit") or ""
+        examples = parsed.get("examples") or []
+        if not entries and not translit and not examples:
             self._hide_dict()
             return
-        lines = ["词典："]
-        for e in parsed["entries"]:
-            lines.append("%s：%s" % (e["pos"], "；".join(e["meanings"])))
-        if parsed["translit"]:
+
+        summary = ["词典："]
+        # 1. 读音行
+        if translit:
             spoken = self.detected or sl
             label = "拼音：" if base(spoken) == "zh" else "读音："
-            lines.append("%s%s" % (label, parsed["translit"]))
-        self.dict_label.configure(text="\n".join(lines))
-        if not self.dict_frame.winfo_ismapped():
-            self.dict_frame.pack(side="bottom", fill="x", pady=(0, 2))   # v2.13：先分配空间，窗口矮时不被译文框挤没
+            pron_text = "%s%s" % (label, translit)
+            self.dict_pron_label.configure(text=pron_text, font=self.ui_font)
+            if not self.dict_pron_frame.winfo_manager():
+                self.dict_pron_frame.pack(fill="x", pady=(0, 4))
+            summary.append(pron_text)
+        else:
+            self.dict_pron_label.configure(text="")
+            if self.dict_pron_frame.winfo_manager():
+                self.dict_pron_frame.pack_forget()
 
-    # ---- v2.6 文档翻译（.txt / .md / .srt） ----
+        # 2. 释义（按词性分组）
+        for ch in list(self.dict_defs_body.winfo_children()):
+            ch.destroy()
+        if entries:
+            for e in entries:
+                erow = ttk.Frame(self.dict_defs_body)
+                erow.pack(fill="x", pady=(1, 1))
+                ttk.Label(erow, text=e["pos"], style="Note.TLabel", width=12, anchor="w").pack(side="left", anchor="n")
+                mlab = ttk.Label(erow, text="；".join(e["meanings"]), font=self.ui_font,
+                                 justify="left", wraplength=440)
+                mlab.pack(side="left", fill="x", expand=True)
+                ui_platform.autowrap(mlab, pad=24)
+                summary.append("%s：%s" % (e["pos"], "；".join(e["meanings"])))
+            if not self.dict_defs_frame.winfo_manager():
+                self.dict_defs_frame.pack(fill="x", pady=(0, 4))
+        else:
+            if self.dict_defs_frame.winfo_manager():
+                self.dict_defs_frame.pack_forget()
+
+        # 3. 例句（仅响应里真实携带时显示，平时隐藏，绝不编造）
+        for ch in list(self.dict_ex_body.winfo_children()):
+            ch.destroy()
+        if examples:
+            for ex in examples:
+                ex_box = ttk.Frame(self.dict_ex_body)
+                ex_box.pack(fill="x", pady=(2, 2))
+                slab = ttk.Label(ex_box, text="• " + ex["src"], font=self.ui_font,
+                                 justify="left", wraplength=500)
+                slab.pack(anchor="w", fill="x")
+                ui_platform.autowrap(slab, pad=24)
+                summary.append(ex["src"])
+                if ex.get("dst"):
+                    dlab = ttk.Label(ex_box, text="  " + ex["dst"], style="Note.TLabel",
+                                     justify="left", wraplength=500)
+                    dlab.pack(anchor="w", fill="x")
+                    ui_platform.autowrap(dlab, pad=24)
+                    summary.append(ex["dst"])
+            if not self.dict_ex_frame.winfo_manager():
+                self.dict_ex_frame.pack(fill="x", pady=(2, 0))
+        else:
+            if self.dict_ex_frame.winfo_manager():
+                self.dict_ex_frame.pack_forget()
+
+        self.dict_label.configure(text="\n".join(summary))
+        if not self.dict_frame.winfo_manager():
+            self.dict_frame.pack(side="top", fill="x", pady=(3, 4), before=self._dst_box)
+
+    def _sync_doc_status(self, text=None):
+        lab = getattr(self, "doc_status_label", None)
+        if lab is not None:
+            try:
+                lab.configure(text=self.status.cget("text") if text is None else text)
+            except Exception:
+                pass
+
+    # ---- v2.6 文档翻译（.txt / .md / .srt / .docx / .pdf） ----
     def _translate_doc_file(self):
         if getattr(self, "_doc_busy", False):
             self.status.configure(text="已经有一份文档在翻译，可点「取消翻译」再选新的")
+            self._sync_doc_status()
             return
         path = filedialog.askopenfilename(
             title="选择要翻译的文档",
@@ -7597,6 +8595,7 @@ class App:
         ext = os.path.splitext(path)[1].lower()
         if ext != ".pdf" and not doc_translate.supported_doc_ext(path):
             self.status.configure(text="只支持 .txt / .md / .srt / .docx / .pdf 文档")
+            self._sync_doc_status()
             return
         # v2.10：只在界面线程里做「看大小 + 问一句」，读文件、解析 docx / pdf 全部放后台线程。
         # 旧版在这里同步读整个文件并解析，大文件会让窗口「未响应」。
@@ -7604,16 +8603,21 @@ class App:
             size = os.path.getsize(path)
         except OSError as e:
             self.status.configure(text="打不开文档：%s" % e)
+            self._sync_doc_status()
             return
         limit = doc_translate.size_limit_for(ext)
         if size > limit:
             self.status.configure(text="文件太大（%.1f MB），上限 %d MB，请拆成几份再翻译"
                                   % (size / 1048576.0, limit // 1048576))
+            self._sync_doc_status()
             return
         self._doc_busy = True
         self._doc_cancel.clear()
-        self.doc_cancel_btn.pack(side="left", pady=(4, 0))
+        self.doc_cancel_btn.pack(side="left", padx=(8, 0))
+        if getattr(self, "_text_doc_cancel_btn", None) is not None:
+            self._text_doc_cancel_btn.pack(side="left", pady=(4, 0))
         self.status.configure(text="正在读取文档…")
+        self._sync_doc_status()
         self._doc_path = path
         # 语言/引擎/选项在 Tk 线程里读好再传进去：worker 线程里不能碰 Tk 控件。
         sl, tl = self._codes()
@@ -7648,11 +8652,14 @@ class App:
         if getattr(self, "_doc_busy", False):
             self._doc_cancel.set()
             self.status.configure(text="正在取消文档翻译…")
+            self._sync_doc_status()
 
     def _doc_finish_ui(self):
         self._doc_busy = False
         try:
             self.doc_cancel_btn.pack_forget()
+            if getattr(self, "_text_doc_cancel_btn", None) is not None:
+                self._text_doc_cancel_btn.pack_forget()
         except Exception:
             pass
 
@@ -7758,6 +8765,7 @@ class App:
         self._doc_finish_ui()
         if not ok:
             self.status.configure(text=payload if payload.startswith("已取消") else "文档翻译失败：%s" % payload)
+            self._sync_doc_status()
             return
         out_bytes = payload[7] if len(payload) > 7 else None
         out_text, det, target, src_text, pairs, sl, tl = payload[:7]
@@ -7770,6 +8778,7 @@ class App:
         self._req = (self.seq, src_text[:MAX_LEN], sl, tl, "doc")
         self._set_src(src_text[:MAX_LEN])
         self.render()
+        self._hide_dict()
         self.history.add(src_text[:2000], out_text[:2000], det, target,
                          self.engine.get(), "doc", sl, tl)
         self._hist_update_info()
@@ -7795,22 +8804,24 @@ class App:
                     saved = save
                 except Exception as e:      # noqa: BLE001
                     self.status.configure(text="文档已翻好，但保存失败：%s" % e)
+                    self._sync_doc_status()
                     return
         self.status.configure(
             text="%s → %s · 文档翻译完成%s" % (lang_name(det), lang_name(target),
                                               "，已保存到 %s" % saved if saved else "（未保存到文件，译文在主窗口里）"))
+        self._sync_doc_status()
 
     # ---- v2.6 图片文件翻译（Windows 系统 OCR，复用 ocr_win） ----
     def _translate_image_file(self):
         path = filedialog.askopenfilename(
             title="选择要翻译的图片",
-            filetypes=[("图片", "*.png *.jpg *.jpeg *.bmp *.tif *.tiff"),
+            filetypes=[("图片", "*.png *.jpg *.jpeg *.jfif *.bmp *.tif *.tiff *.gif *.webp"),
                        ("PNG", "*.png"), ("JPEG", "*.jpg *.jpeg"),
                        ("BMP", "*.bmp"), ("TIFF", "*.tif *.tiff")])
         if not path:
             return
         if not doc_translate.supported_image_ext(path):
-            self.status.configure(text="只支持 .png / .jpg / .jpeg / .bmp / .tif 图片")
+            self.status.configure(text="只支持 .png / .jpg / .jpeg / .bmp / .tif / .gif / .webp 图片")
             return
         if not ocr_win.ocr_available():
             self.status.configure(text=("图片翻译需要 Windows 系统 OCR（winocr.ps1 缺失或没有 PowerShell 5.1）" if IS_WIN
@@ -7852,21 +8863,16 @@ class App:
             self.status.configure(text="粘贴图片翻译需要 Windows 系统 OCR（winocr.ps1 缺失或没有 PowerShell 5.1）")
             return
         try:
-            dib = clip_image.get_clipboard_dib()
+            ext, data = clip_image.get_clipboard_image()
         except Exception:      # noqa: BLE001
-            dib = None
-        if not dib:
-            self.status.configure(text="剪贴板里没有图片")
+            ext, data = None, None
+        if not data:
+            self.status.configure(text="剪贴板里没有图片（或这种图片格式读不出来；可以改用截图翻译）")
             return
         try:
-            bmp = clip_image.dib_to_bmp(dib)
-        except Exception as e:      # noqa: BLE001
-            self.status.configure(text="剪贴板里的图片读不出来：%s" % e)
-            return
-        try:
-            fd, tmp = tempfile.mkstemp(suffix=".bmp", prefix="rt_clip_")
+            fd, tmp = tempfile.mkstemp(suffix=ext or ".bmp", prefix="rt_clip_")
             with os.fdopen(fd, "wb") as f:
-                f.write(bmp)
+                f.write(data)
         except Exception as e:      # noqa: BLE001
             self.status.configure(text="写临时图片失败：%s" % e)
             return
@@ -8250,6 +9256,8 @@ class App:
             self.q.put(("result", my, False, "翻译失败：%s%s" % (err, tip)))
 
     def show_window(self):
+        if getattr(self, "current_nav", "text") != "text":
+            self.switch_nav("text")
         self.root.deiconify()
         self.root.lift()
         self.root.attributes("-topmost", True)
@@ -8373,6 +9381,8 @@ class App:
         状态不一致时（比如手改了配置文件）顺手把开关打回去，免得界面撒谎。"""
         if not (self.cfg.get("typing", False) or self.cfg.get("input_translate", False)):
             return
+        if getattr(self, "_typing_stop", None) is not None or getattr(self, "_typing_listener", None) is not None:
+            return  # v2.15.6：已经在监听，别重复装钩子
         if not license.typing_allowed(self.cfg):
             self.cfg["typing"] = False
             self.cfg["input_translate"] = False
@@ -8384,15 +9394,27 @@ class App:
                     pass
             return
         if IS_WIN:
+            # v2.15.6：钩子装不上不再直接放弃 —— 先报真实错误码，再改用轮询兜底。
+            stop = None
             try:
                 stop = start_typing_hook_win(self.q)
             except Exception as e:
-                stop = None
                 self.status.configure(text="打字检测翻译：键盘钩子启动失败：%s" % e)
             if stop is None:
-                self.status.configure(text="打字检测翻译：键盘钩子安装失败（可能被安全软件拦截），已保持关闭")
+                err = getattr(start_typing_hook_win, "last_error", 0)
+                try:
+                    stop = start_typing_poll_win(self.q)
+                except Exception:
+                    stop = None
+                if stop is not None:
+                    self._typing_stop = stop
+                    self._typing_poll_fallback = True
+                    self.status.configure(text="打字检测翻译：键盘钩子安装失败（%s），已改用轮询监听" % _typing_hook_error_text(err))
+                else:
+                    self.status.configure(text="打字检测翻译：键盘钩子安装失败（%s），轮询监听也启动失败" % _typing_hook_error_text(err))
             else:
                 self._typing_stop = stop
+                self._typing_poll_fallback = False
             return
         if keyboard is None:
             self.status.configure(text="打字检测翻译：未安装 pynput，本机不可用（pip install pynput 后重启）")
@@ -8445,6 +9467,7 @@ class App:
         except Exception:
             pass
         self._typing_stop = None
+        self._typing_poll_fallback = False
         try:
             if self._typing_listener is not None:
                 self._typing_listener.stop()
@@ -8925,6 +9948,7 @@ class App:
                             eta = msg[3] if len(msg) > 3 else None
                             self.status.configure(text="正在翻译文档 %d/%d%s" % (
                                 msg[1], msg[2], "，剩余%s" % fmt_duration(eta) if eta is not None else ""))
+                        self._sync_doc_status()
                 elif kind == "doc_done":
                     self._on_doc_done(msg[1], msg[2])
                 elif kind == "image_ocr":
@@ -8941,6 +9965,7 @@ class App:
                         word, ibeam = None, False          # v2.15.3：数字 / 网址 / 标点不翻，也不退回双击
                     elif word and getattr(self, "_hover_dedupe", None) is not None and self._hover_dedupe.seen(word, xy):
                         word, ibeam = None, False          # 刚翻过同一个词：不重复弹
+                        self.mini.restore()                # v2.15.8：取词时藏起来的小窗口放回来，别让它凭空消失
                     if word:
                         self._pointer_translate(word, xy)
                     elif ibeam:
@@ -8977,7 +10002,11 @@ class App:
                 elif kind == "typing_bubble":
                     self._on_typing_bubble(*msg[1:])
                 elif kind == "typing_hook_error":
-                    self.status.configure(text="打字检测翻译：键盘钩子安装失败（可能被安全软件拦截），已保持关闭")
+                    # v2.15.6：已改用轮询兜底时别把状态栏盖回“已保持关闭”；
+                    # 钩子线程是先报错、调用方后处理，所以这里只在确实没监听时才报。
+                    if getattr(self, "_typing_stop", None) is None and getattr(self, "_typing_listener", None) is None:
+                        code = msg[1] if len(msg) > 1 else 0
+                        self.status.configure(text="打字检测翻译：键盘钩子安装失败（%s），已保持关闭" % _typing_hook_error_text(code))
                 elif kind == "rt_prog":
                     self._on_rt_prog(*msg[1:])
                 elif kind == "rt_done":
@@ -9121,7 +10150,9 @@ def run_selftest():
             except ocr_win.OcrError as e:
                 msg = str(e)
                 lines.append("系统 OCR：%s" % msg)
-                if "解析失败" in msg or "无法加载" in msg:
+                # v2.15.6：脚本被改动也算不通过 —— OCR 完全不可用，不能只记一行就放过去
+                #（以前只有“解析失败 / 无法加载”才判失败，2.15.5 的误报就是这么从自检里漏过去的）。
+                if "解析失败" in msg or "无法加载" in msg or "已被改动" in msg:
                     ok = False
             finally:
                 try:

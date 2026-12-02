@@ -33,20 +33,65 @@ DICT_TRANSlit = [[["Hello", "你好", None, "Nǐ hǎo"]],
 p = dt.parse_dict(NO_DICT)
 ok("no dict -> empty entries", p["entries"] == [])
 ok("no translit -> empty", p["translit"] == "")
+ok("no examples -> empty list", p["examples"] == [])
 p = dt.parse_dict(DICT_ONLY)
 ok("dict entries parsed", p["entries"] == [
     {"pos": "verb", "meanings": ["跑", "运行", "经营"]},
     {"pos": "noun", "meanings": ["跑步", "行程"]}])
 ok("dict no translit", p["translit"] == "")
+ok("dict without data[12]/[13] -> empty examples", p["examples"] == [])
 p = dt.parse_dict(DICT_TRANSlit)
 ok("translit from segment[3]", p["translit"] == "Nǐ hǎo")
 ok("dict with translit", p["entries"] == [{"pos": "interjection", "meanings": ["你好", "喂"]}])
-ok("parse_dict bad input safe", dt.parse_dict(None) == {"entries": [], "translit": ""}
-   and dt.parse_dict({}) == {"entries": [], "translit": ""}
-   and dt.parse_dict([[], [], "en"]) == {"entries": [], "translit": ""})
+ok("parse_dict bad input safe", dt.parse_dict(None) == {"entries": [], "translit": "", "examples": []}
+   and dt.parse_dict({}) == {"entries": [], "translit": "", "examples": []}
+   and dt.parse_dict([[], [], "en"]) == {"entries": [], "translit": "", "examples": []})
 ok("parse_dict caps meanings", len(dt.parse_dict(
     [[["x", "y", None, None]], [["noun", ["m%d" % i for i in range(20)]]], "en"])
     ["entries"][0]["meanings"]) == 8)
+
+# ---- 例句解析（真实 translate_a/single data[13] / data[12] 结构：有例句 / 无例句 / 异常响应） ----
+# data[13]（dt=ex 返回）：[[[带 <b> 的原文例句, None, None, None, None, 条目ID], ...]]
+WITH_EX_13 = [
+    [["你好", "hello", None, None]],
+    [["interjection", ["你好", "喂"]]],
+    "en", None, None, None, None, None, None, None, None, None, None,
+    [[["Say <b>hello</b> to everyone.", None, None, None, None, "m_en_us1254307.001"],
+      ["<b>Hello</b>, how are you?", None, None, None, None, "m_en_us1254307.002"]]],
+]
+p_ex13 = dt.parse_dict(WITH_EX_13)
+ok("examples parsed from data[13] with <b> stripped", p_ex13["examples"] == [
+    {"src": "Say hello to everyone.", "dst": ""},
+    {"src": "Hello, how are you?", "dst": ""},
+])
+
+# data[12]（dt=md 词义附带例句，data[13] 为空时兜底）：[[词性, [[英文释义, id, 例句], ...], 原词]]
+WITH_EX_12 = [
+    [["你好", "hello", None, None]],
+    None,
+    "en", None, None, None, None, None, None, None, None, None,
+    [["exclamation", [["used as a greeting", "m_en01", "<b>hello</b> there, Katie!"]]]],
+    None,
+]
+p_ex12 = dt.parse_dict(WITH_EX_12)
+ok("examples fallback from data[12] definition slot", p_ex12["examples"] == [
+    {"src": "hello there, Katie!", "dst": ""},
+])
+
+# 无例句：当前 g_translate_full 只带 dt=t，仅返回前几项，data[12]/[13] 不存在或为 None
+DT_T_REAL = [[["你好", "hello", None, None, 10]], None, "en", None, None, None, 1.0, [], [["en"], None, [1.0], ["en"]]]
+ok("dt=t response without examples -> empty examples", dt.parse_dict(DT_T_REAL)["examples"] == [])
+
+# 异常响应：字段类型错乱、嵌套损坏、非列表等绝不抛错且返回空例句
+BAD_EX_CASES = (
+    "not-a-list",
+    12345,
+    [[["你好", "hello", None, None]], [["noun", ["招呼"]]], "en"] + [None] * 9 + ["bad12", {"bad": 13}],
+    [[["你好", "hello", None, None]], None, "en"] + [None] * 10 + [[[[123, None], "bad-row", [], [None, "no-src"]]]],
+    [[["你好", "hello", None, None]], None, "en"] + [None] * 10 + [[[["<b>   </b>", 999]]]],
+)
+ok("malformed examples payloads never raise and return []",
+   all(dt.parse_dict(c)["examples"] == [] for c in BAD_EX_CASES))
 
 # ---- 词典候选 ----
 for t, want in (("hello", True), ("hello world", True), ("one two three", True),
@@ -64,7 +109,7 @@ for t, want in (("hello", True), ("你好", True), ("hello world", False),
 # ---- 图片扩展名 ----
 for p, want in (("a.png", True), ("a.JPG", True), ("a.jpeg", True),
                 ("a.bmp", True), ("a.tif", True), ("a.txt", False),
-                ("a.gif", False)):
+                ("a.gif", True)):
     ok("image file %s -> %s" % (p, want), dt.is_supported_image_file(p) is want)
 
 print("ALL OK" if all(res) else "FAILED")

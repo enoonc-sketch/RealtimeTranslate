@@ -1,5 +1,10 @@
 """造一个随机权重的 Argos 兼容语言包（仅用于测试推理链路，译文是乱码）。"""
+import importlib.util
 import json, os, sys, tempfile, shutil
+_missing = [m for m in ("sentencepiece", "ctranslate2") if importlib.util.find_spec(m) is None]
+if _missing:
+    print("SKIP: missing optional offline dependency: " + ", ".join(_missing))
+    sys.exit(0)
 import numpy as np
 import sentencepiece as spm
 import ctranslate2

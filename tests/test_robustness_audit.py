@@ -138,7 +138,7 @@ finally:
 seen_hover = {}
 
 
-def fake_pick(pos, scope, lang=None, bounds=None):
+def fake_pick(pos, scope, lang=None, bounds=None, mini_was_visible=None, **kwargs):
     seen_hover.update(lang=lang, bounds=bounds)
     return "hello"
 
