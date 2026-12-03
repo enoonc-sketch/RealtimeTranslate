@@ -83,7 +83,7 @@ def clean_text(text, strip_line_numbers=False):
 
 
 # ---------------------------------------------------------------- 译文风格
-STYLES = {"default": "默认", "formal": "正式", "casual": "口语", "concise": "简洁"}
+STYLES = {"default": "默认", "formal": "正式", "casual": "口语", "concise": "简洁", "academic": "学术", "technical": "技术"}
 
 
 def deepl_formality(style):

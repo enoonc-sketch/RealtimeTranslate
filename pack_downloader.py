@@ -352,7 +352,7 @@ def _record_unpinned_manifest(models_dir, pair, version, warning):
 def _fetch_into(url, tmp, progress, cancelled, timeout):
     """把 url 下载到 tmp；tmp 已有内容就用 Range 续传（服务器不支持则自动从头来）。
 
-    取消（2.15.9 修）：连接阶段走 _open_cancellable（10 秒一查取消）；传输中
+    取消（3.0.0 修）：连接阶段走 _open_cancellable（10 秒一查取消）；传输中
     服务器停滞时，读操作按响应的超时（10 秒）抛 socket.timeout，这里接住后
     查取消、没取消就继续等，但连续无数据超过 timeout 秒就按中断报错，交给
     上层重试续传 —— 以前停滞的读一次等满 60 秒，取消根本插不进来。"""
@@ -473,7 +473,7 @@ def download_pack(entry, models_dir, work_dir, replace="", progress=None, cancel
     tried = []
     for link in links:
         for cand in expand_model_links(link, preferred_mirror):
-            if cancelled and cancelled():       # 2.15.9：换候选地址前也查取消，别在失败重试里拖住
+            if cancelled and cancelled():       # 3.0.0：换候选地址前也查取消，别在失败重试里拖住
                 raise Cancelled()
             url = apply_replace(cand, replace)
             if url in tried:

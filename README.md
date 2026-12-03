@@ -1,4 +1,24 @@
-# 实时翻译 RealtimeTranslate
+# 实时翻译 RealtimeTranslate Pro v3.0.0
+
+专业级桌面 + 命令行翻译工作台（Windows / macOS / Linux）：AI (LLM) 翻译、多引擎对照、翻译记忆库 (TMX 1.4b)、自动化 QA 质检、文档/字幕/OCR 翻译、离线引擎与 CLI 自动化。
+
+## v3.0.0 Pro 专业版核心升级
+
+- **AI (LLM) 翻译引擎（`llm_engine.py`）**：零外部依赖接入 OpenAI、DeepSeek、通义千问、智谱 GLM、OpenRouter 及本地 Ollama；支持 6 种专业译文风格（默认 / 正式 / 口语 / 简洁 / 学术 / 技术）与术语表直注；密钥本机 DPAPI 加密、非本地接口强制 HTTPS。
+- **翻译记忆库 & TMX 1.4b（`tm_store.py`）**：SQLite 翻译记忆库支持精确匹配与模糊匹配，支持导入/导出标准 TMX 1.4b（兼容 Trados / MemoQ / OmegaT）。
+- **翻译质量检查 QA（`qa_checker.py`）**：自动校验数字、占位符（`{var}`/`%s`/`{{key}}`）、网址/邮箱、HTML 标签、行内代码、术语一致性和漏译/过长异常。
+- **命令行工具 CLI（`cli.py`）**：
+  ```bash
+  realtime-translate --translate "Hello world" --to zh-CN --engine Google
+  echo "Hello {user}" | realtime-translate --stdin --to zh-CN --qa --json
+  realtime-translate --file README.md --out README_zh.md --bilingual --qa
+  realtime-translate --compare "machine learning" --engines Google,微软 --json
+  realtime-translate --tm-export memory.tmx
+  ```
+- **术语表增强（`glossary.py`）**：新增英文整词边界匹配与 CSV / TSV（Excel UTF-8 BOM）导入导出。
+- **脱敏轮转日志与工程规范（`app_logging.py` / `ARCHITECTURE.md` / `.github/workflows/ci.yml`）**：自动脱敏所有 API Key / 代理密码 / 授权码，内置跨平台 CI 工作流与完整架构说明。
+
+---
 
 Windows 桌面翻译工具 v2.15：输入即译、全局热键取词、监听剪贴板、长文档翻译、在线 / 离线引擎。
 

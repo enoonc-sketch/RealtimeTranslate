@@ -28,7 +28,7 @@ DEFAULT_INDEX = "https://pypi.org/pypi/%s/json"
 INDEX = DEFAULT_INDEX
 SIZE_HINT_MB = 35                      # 提示用户的大致下载量
 
-# 镜像预设（2.15.9，下载对话框下拉框用）：只换轮子下载地址 files.pythonhosted.org，
+# 镜像预设（3.0.0，下载对话框下拉框用）：只换轮子下载地址 files.pythonhosted.org，
 # 查询仍走 PyPI 官方 —— 2026-11-23 沙箱实测：阿里云、中科大的 JSON API 是 404，
 # 清华的 JSON 数据滞后（numpy 只有 2.0.1），直接换 pypi.org 会查不到包；但三家
 # 镜像的轮子文件本身都在（simple 索引 + packages 路径均 200），只换轮子地址最稳。
@@ -129,7 +129,7 @@ def pick_wheel(data, tag):
 
 def find_wheel(pkg, tag, replace="", index=None, timeout=30, cancelled=None):
     eff_index = index if index is not None else INDEX
-    if cancelled and cancelled():            # 2.15.9：查询前查取消，别在 4 次查询里拖住
+    if cancelled and cancelled():            # 3.0.0：查询前查取消，别在 4 次查询里拖住
         raise pd.Cancelled()
     # 1) 先走 JSON API（默认 PyPI；镜像替换后仍走同一地址）。
     json_err = None
@@ -377,7 +377,7 @@ def install(runtime, tag=None, replace="", progress=None, cancelled=None, timeou
             status=None):
     """下载并安装全部组件。progress(第几个, 共几个, 文件名, 已下字节, 总字节)。返回 {包名: 版本}。
     status(文字)：查询 PyPI 等下载之外的步骤也报给界面，别让用户干等。
-    取消（2.15.9 修）：以前先连查 4 个包的 PyPI JSON（每个最多 30 秒），全程不查
+    取消（3.0.0 修）：以前先连查 4 个包的 PyPI JSON（每个最多 30 秒），全程不查
     cancelled，点取消后界面一直停在「正在取消…」；现在每步前都查取消。"""
     ok, why = supported()
     if not ok:

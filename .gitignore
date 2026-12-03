@@ -1,0 +1,33 @@
+# Byte-compiled / Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build & packaging outputs (never commit compiled binaries to source)
+build/
+dist/
+Output/
+*.exe
+*.msi
+*.msix
+*.dmg
+*.deb
+*.AppImage
+*.egg-info/
+.buildenv/
+offline_models/
+
+# Local runtime / IDE files
+.venv/
+venv/
+.idea/
+.vscode/
+*.log
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db

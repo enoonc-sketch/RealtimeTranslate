@@ -20,16 +20,18 @@ _STR_KEYS = frozenset([
     "hotkey_clip", "hotkey_window",
     "update_last_check",
     "proxy_host", "proxy_user", "tts_voice", "settings_tab", "input_trigger", "translate_style",
+    "llm_provider", "llm_base_url", "llm_model", "llm_prompt",
 ])
 _BOOL_KEYS = frozenset([
     "top", "watch", "smart", "bilingual", "reflow", "show_src",
     "auto_offline", "pointer", "hover", "tray_tip",
     "history_on", "history_reuse", "auto_copy", "dark_mode", "update_auto",
     "proxy_enabled", "hover_window", "apple_theme", "hover_need_ctrl", "grab_spinner", "input_translate",
+    "tm_enabled", "qa_enabled",
 ])
 _INT_KEYS = frozenset([
     "history_max", "mini_w", "mini_h", "hover_ms", "tts_rate", "font_size",
-    "proxy_port", "live_interval",
+    "proxy_port", "live_interval", "tm_threshold",
 ])
 # 热键只要求是非空字符串，这里不解析组合键。
 _HOTKEY_KEYS = frozenset([
@@ -53,16 +55,17 @@ _CLAMPS = {
     "proxy_port": (0, 65535),
     # L-05：实时翻译间隔最短 5 秒——2 秒一轮高频 OCR 会把窗口卡住、CPU 占满。
     "live_interval": (5, 30),
+    "tm_threshold": (50, 100),
 }
 
 # H-04：导入设置时涉及网络出口的敏感键 —— 界面层在应用前把这些变化
 # 列给用户确认（见 sensitive_import_changes），不在这里悄悄应用。
 SENSITIVE_IMPORT_KEYS = frozenset([
-    "pack_mirror", "proxy_host", "proxy_port", "proxy_enabled", "proxy_user",
+    "pack_mirror", "proxy_host", "proxy_port", "proxy_enabled", "proxy_user", "llm_base_url",
 ])
 
 _SECRET_EXPORT_SKIP = frozenset([
-    "proxy_pass", "deepl_key", "baidu_key", "youdao_key", "baidu_appid", "youdao_appid",
+    "proxy_pass", "deepl_key", "baidu_key", "youdao_key", "baidu_appid", "youdao_appid", "llm_api_key",
     "license_key", "license_status", "license_trial_start", "license_machines",
 ])
 

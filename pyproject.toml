@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "realtime-translate"
-version = "2.15.9"
+version = "3.0.0"
 description = "实时翻译：划词 / 指针取词 / 悬停取词 / 截图 OCR 翻译，支持离线引擎"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -28,6 +28,9 @@ offline = ["ctranslate2>=4.0", "sentencepiece>=0.2", "numpy>=1.24", "pyyaml>=6"]
 build = ["pyinstaller==6.22.3"]
 test = ["pytest>=7"]
 
+[project.scripts]
+realtime-translate-cli = "desktop_translator:main"
+
 [project.gui-scripts]
 realtime-translate = "desktop_translator:main"
 
@@ -38,6 +41,7 @@ py-modules = [
     "single_instance", "settings_io", "runtime_stdlib", "runtime_installer", "pack_downloader",
     "offline_engine", "netcheck", "ui_platform", "typing_detect", "translator_tools", "text_detect", "license", "pet_win", "pet_state",
     "pet_pack", "pet_catalog",
+    "llm_engine", "tm_store", "qa_checker", "app_logging", "cli",
 ]
 
 [tool.setuptools.data-files]

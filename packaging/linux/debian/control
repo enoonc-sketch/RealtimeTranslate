@@ -1,5 +1,5 @@
 Package: realtime-translate
-Version: 2.15.9
+Version: 3.0.0
 Section: utils
 Priority: optional
 Architecture: ARCH

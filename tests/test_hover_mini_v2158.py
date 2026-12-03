@@ -1,4 +1,4 @@
-"""悬停取词 + 「跟随指针的小窗口」回归（2.15.9）。需 xvfb：xvfb-run -a python3 tests/test_hover_mini_v2158.py
+"""悬停取词 + 「跟随指针的小窗口」回归（3.0.0）。需 xvfb：xvfb-run -a python3 tests/test_hover_mini_v2158.py
 
 症状：弹窗方式选「跟随指针的小窗口」时，悬停取词时灵时不灵——鼠标稍微挪一下又停在同一个词上，
 小窗口就凭空消失。根因：取词截屏前小窗口先被藏起来，识别出「同一个词」被 HoverDedupe 拦下后

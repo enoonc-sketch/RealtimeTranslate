@@ -118,6 +118,11 @@ import text_detect
 import translator_tools
 import license
 import ui_platform
+import llm_engine
+import tm_store
+import qa_checker
+import app_logging
+import cli
 import tempfile
 import zlib
 
@@ -267,7 +272,7 @@ CLOSE_NAMES = {"tray": "隐藏到托盘", "taskbar": "最小化到任务栏", "q
 CLOSE_CODES = {v: k for k, v in CLOSE_NAMES.items()}
 MINIMIZE_NAMES = {"taskbar": "留在任务栏", "tray": "收进托盘"}        # 点窗口 – 最小化时（v2.10）
 MINIMIZE_CODES = {v: k for k, v in MINIMIZE_NAMES.items()}
-__version__ = "2.15.9"
+__version__ = "3.0.0"
 APP_TITLE = "实时翻译"
 RUN_VALUE = "RealtimeTranslate"
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -278,6 +283,7 @@ else:
     DATA_DIR = os.path.join(os.path.expanduser("~"), ".config", "RealtimeTranslate")
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 HISTORY_PATH = os.path.join(DATA_DIR, "history.db")
+TM_PATH = os.path.join(DATA_DIR, "tm.db")
 CRASH_LOG = os.path.join(DATA_DIR, "crash.log")
 WATCHDOG_LOG = os.path.join(DATA_DIR, "watchdog.log")   # v2.12：看门狗记界面卡死时的各线程调用栈
 USER_MODELS_DIR = os.path.join(DATA_DIR, "models")      # 用户自己导入 / 在线下载的离线语言包
@@ -350,13 +356,13 @@ NAME2CODE = {v: k for k, v in LANGS.items()}
 # 标准版 exe 不含离线运行库：此时不显示「离线」，避免选了必报错
 # v2.15.4：新增内置免费引擎（都无需 Key）：Lingva（Google 镜像，国内常可直连）、MyMemory；
 # 「自动」= 按顺序试 Google → 微软 → Lingva → MyMemory，哪个先通用哪个，并记住上次成功的。
-ONLINE_ENGINES = ["自动", "Google", "微软", "Lingva", "MyMemory", "DeepL", "百度", "有道"]
+ONLINE_ENGINES = ["自动", "Google", "微软", "Lingva", "MyMemory", "DeepL", "百度", "有道", "AI (LLM)"]
 # v2.15.4：需要自备 Key 的引擎（Key 在「高级设置 → 翻译 → 需要 Key 的引擎」里填，盘上 DPAPI 加密）
-KEY_ENGINES = {"DeepL": ("deepl_key",), "百度": ("baidu_appid", "baidu_key"), "有道": ("youdao_appid", "youdao_key")}
-SECRET_KEYS = ("proxy_pass", "deepl_key", "baidu_key", "youdao_key")      # 存盘加密、不导出、不导入
+KEY_ENGINES = {"DeepL": ("deepl_key",), "百度": ("baidu_appid", "baidu_key"), "有道": ("youdao_appid", "youdao_key"), "AI (LLM)": ("llm_model",)}
+SECRET_KEYS = ("proxy_pass", "deepl_key", "baidu_key", "youdao_key", "llm_api_key")      # 存盘加密、不导出、不导入
 INPUT_TRIGGER_CODES = {v: k for k, v in translator_tools.INPUT_TRIGGERS.items()}
 STYLE_CODES = {v: k for k, v in translator_tools.STYLES.items()}
-ENGINE_KEY_FIELDS = ("deepl_key", "baidu_appid", "baidu_key", "youdao_appid", "youdao_key")
+ENGINE_KEY_FIELDS = ("deepl_key", "baidu_appid", "baidu_key", "youdao_appid", "youdao_key", "llm_provider", "llm_base_url", "llm_model", "llm_api_key", "llm_prompt")
 ENGINES = ONLINE_ENGINES + (["离线"] if offline_engine.runtime_present() else [])
 ENGINE_HINTS = {
     "自动": "依次尝试 Google → 微软 → Lingva → MyMemory，优先用上次成功的",
@@ -365,6 +371,7 @@ ENGINE_HINTS = {
     "DeepL": "需要 DeepL API Key（免费版每月 50 万字）",
     "百度": "需要百度翻译开放平台 APPID + 密钥（标准版每月 5 万字免费）",
     "有道": "需要有道智云应用 ID + 应用密钥",
+    "AI (LLM)": "OpenAI / DeepSeek / 通义千问 / 智谱 / 本地 Ollama 兼容接口（支持风格与术语表直注）",
 }
 DEFAULTS = {
     "pet_mode": "minimized", "pet_id": "cat", "pet_bubble": True, "cute_theme": False, "apple_theme": True,
@@ -400,6 +407,10 @@ DEFAULTS = {
     "proxy_user": "", "proxy_pass": "",
     # v2.15.4：需要 Key 的引擎（DeepL / 百度 / 有道）。密钥存盘时 DPAPI 加密，不随设置导出 / 导入。
     "deepl_key": "", "baidu_appid": "", "baidu_key": "", "youdao_appid": "", "youdao_key": "",
+    # v3.0.0：AI (LLM) 专业翻译引擎 + 翻译记忆库 (TM) + 自动 QA 检查
+    "llm_provider": "openai", "llm_base_url": llm_engine.DEFAULT_BASE_URL,
+    "llm_model": llm_engine.DEFAULT_MODEL, "llm_api_key": "", "llm_prompt": "",
+    "tm_enabled": True, "tm_threshold": 85, "qa_enabled": True,
     # v2.9：朗读语音（空 = 系统默认语音；下拉框里选的是 Windows 已安装语音的名字）
     "tts_voice": "",
 }
@@ -1450,6 +1461,8 @@ def set_engine_keys(cfg):
 
 
 def engine_configured(name):
+    if name == "AI (LLM)":
+        return llm_engine.is_configured(_ENGINE_KEYS)
     return all(_ENGINE_KEYS.get(k) for k in KEY_ENGINES.get(name, ()))
 
 
@@ -1589,6 +1602,29 @@ def youdao_translate(text, sl, tl, timeout=10, deadline=None):
     return out, {"zh-CHS": "zh-CN", "zh-CHT": "zh-TW"}.get(det, det)
 
 
+def llm_translate(text, sl, tl, timeout=25, deadline=None):
+    _need_keys("AI (LLM)")
+    _, t = _budget(deadline, timeout)
+    try:
+        return llm_engine.translate(
+            text, sl, tl,
+            base_url=_ENGINE_KEYS.get("llm_base_url") or llm_engine.DEFAULT_BASE_URL,
+            model=_ENGINE_KEYS.get("llm_model") or "",
+            api_key=_ENGINE_KEYS.get("llm_api_key") or "",
+            style=_ENGINE_KEYS.get("_style", "default"),
+            glossary_pairs=glossary.active(),
+            custom_prompt=_ENGINE_KEYS.get("llm_prompt") or "",
+            timeout=t,
+            urlopen_fn=_urlopen,
+            read_capped_fn=_read_capped,
+            user_agent="RealtimeTranslate/" + __version__,
+        )
+    except llm_engine.LLMAuthError as e:
+        raise EngineKeyError(str(e)) from e
+    except llm_engine.LLMRateLimitError as e:
+        raise urllib.error.HTTPError("llm", 429, str(e), None, None) from e
+
+
 _AUTO_ORDER = ["Google", "微软", "Lingva", "MyMemory"]
 _auto_state = {"last_ok": None}
 
@@ -1618,6 +1654,8 @@ def _engine_call(name, text, sl, tl):
         return baidu_translate(text, sl, tl)
     if name == "有道":
         return youdao_translate(text, sl, tl)
+    if name == "AI (LLM)":
+        return llm_translate(text, sl, tl)
     raise ValueError("未知引擎：%s" % name)
 
 
@@ -4543,7 +4581,7 @@ class App:
         self.style_cb.set(translator_tools.STYLES.get(self.cfg.get("translate_style", "default"), "默认"))
         self.style_cb.pack(side="left")
         self.style_cb.bind("<<ComboboxSelected>>", lambda e: self._on_style())
-        ttk.Label(row, text="（目前 DeepL 支持正式 / 口语；其他引擎不受影响）", style="Note.TLabel").pack(side="left", padx=6)
+        ttk.Label(row, text="（AI (LLM) 支持全部 6 种风格；DeepL 支持正式 / 口语）", style="Note.TLabel").pack(side="left", padx=6)
 
         section(f, "需要 Key 的引擎")
         ttk.Label(f, text="填好后在主窗口「引擎」里选它；也会作为「自动」模式的最后兜底。"
@@ -4554,7 +4592,8 @@ class App:
         for eng, fields, url in (
                 ("DeepL", (("deepl_key", "API Key", True),), "https://www.deepl.com/pro-api"),
                 ("百度", (("baidu_appid", "APPID", False), ("baidu_key", "密钥", True)), "https://fanyi-api.baidu.com/"),
-                ("有道", (("youdao_appid", "应用 ID", False), ("youdao_key", "应用密钥", True)), "https://ai.youdao.com/")):
+                ("有道", (("youdao_appid", "应用 ID", False), ("youdao_key", "应用密钥", True)), "https://ai.youdao.com/"),
+                ("AI (LLM)", (("llm_base_url", "接口 URL", False), ("llm_model", "模型", False), ("llm_api_key", "API Key", True)), "https://platform.deepseek.com/api_keys")):
             row = ttk.Frame(f)
             row.pack(anchor="w", fill="x", pady=(6, 0))
             ttk.Label(row, text=eng, width=6, style="Title.TLabel").pack(side="left")
@@ -6394,7 +6433,7 @@ class App:
         win.transient(self.root)
         self.rt_win = win
         self.rt_busy, self.rt_cancel = True, False
-        self._rt_closed = False          # 2.15.9：用户在取消中强行关了窗口就记下来，后台装完不再弹对话框
+        self._rt_closed = False          # 3.0.0：用户在取消中强行关了窗口就记下来，后台装完不再弹对话框
         self._rt_speed = {"label": None, "t": 0.0, "done": 0, "v": 0.0}
         _l = ttk.Label(win, text="正在下载离线翻译组件（numpy、ctranslate2 等）。下载中途断网可再次点击，会接着下。",
                        wraplength=580)
@@ -6463,7 +6502,7 @@ class App:
     def _rt_cancel_or_close(self):
         if self.rt_busy:
             if self.rt_cancel:
-                # 2.15.9：已经在取消中了，再点一次（或点右上角 ×）就直接关窗口，
+                # 3.0.0：已经在取消中了，再点一次（或点右上角 ×）就直接关窗口，
                 # 不用干等后台线程；后台是 daemon 线程，随程序退出结束；装完不再弹对话框。
                 self._rt_closed = True
                 if self._rt_alive():
@@ -6505,7 +6544,7 @@ class App:
             if self._rt_alive():
                 self.rt_win.destroy()
             if getattr(self, "_rt_closed", False):
-                return          # 2.15.9：用户在取消中强行关了窗口，别再自动弹语言包对话框
+                return          # 3.0.0：用户在取消中强行关了窗口，别再自动弹语言包对话框
             self._show_offline_packs()
             self._show_pack_download()          # 接着就是下载语言包
             return
@@ -10161,6 +10200,17 @@ def run_selftest():
                     pass
         except Exception as e:      # noqa: BLE001
             lines.append("系统 OCR 自检出错：%s" % e)
+    # v3.0.0：专业模块自检（AI/LLM、翻译记忆库 TMX、QA 检查器、CLI、脱敏日志）
+    try:
+        _qa_ok = bool(qa_checker.check_translation("Hello {name}", "你好"))
+        _redact_ok = "sk-test" not in app_logging.redact_secrets("Bearer sk-test123456")
+        _tmx_ok = "<tmx" in tm_store.dump_tmx_string([])
+        lines.append("专业核心模块（AI/LLM / TMX / QA / CLI / 脱敏日志）：%s" % ("全部就绪" if (_qa_ok and _redact_ok and _tmx_ok) else "异常"))
+        if not (_qa_ok and _redact_ok and _tmx_ok):
+            ok = False
+    except Exception as e:      # noqa: BLE001
+        ok = False
+        lines.append("专业核心模块自检出错：%s" % e)
     for c in (netcheck.check_connectivity(), netcheck.check_dns()):
         lines.append(c.line())
     lines.append("结果：%s" % ("通过" if ok else "有问题"))
@@ -10180,8 +10230,27 @@ def run_selftest():
 
 
 def main():
-    if "--selftest" in sys.argv:
-        sys.exit(run_selftest())
+    app_logging.configure_logging(DATA_DIR)
+    if cli.is_cli_invocation(sys.argv[1:]):
+        cfg_cli = {}
+        try:
+            if os.path.isfile(CONFIG_PATH):
+                with open(CONFIG_PATH, "r", encoding="utf-8") as _f:
+                    cfg_cli = json.load(_f)
+        except Exception:
+            cfg_cli = {}
+        set_engine_keys(cfg_cli)
+        glossary.set_active(cfg_cli.get("glossary") or [])
+        code = cli.run_cli(
+            sys.argv[1:],
+            version=__version__,
+            translate_fn=do_translate,
+            configured_engines=[e for e in ONLINE_ENGINES if e != "自动" and (e not in KEY_ENGINES or engine_configured(e))],
+            tm_path=TM_PATH,
+            diagnostics_fn=lambda: build_diag_text(collect_diag_info(None)),
+            selftest_fn=run_selftest,
+        )
+        sys.exit(code)
     enable_dpi_awareness()
     # v2.8 单实例：Windows 用命名互斥体，非 Windows 用文件锁；已有实例在跑
     # 就唤起它的主窗口并退出。检查本身绝不能阻止启动（single_instance 内部 fail-open）。

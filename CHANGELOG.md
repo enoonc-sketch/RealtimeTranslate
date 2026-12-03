@@ -1,5 +1,16 @@
 # 更新日志
 
+## v3.0.0 Pro（2026-12-03）
+
+全面升级为专业级桌面 + 命令行翻译工作台（保持 Windows 零第三方依赖原则）。
+
+- **AI (LLM) 专业翻译引擎（`llm_engine.py`）**：纯标准库支持 OpenAI、DeepSeek、通义千问 (Qwen)、智谱 GLM、OpenRouter、本地 **Ollama** 及任意 OpenAI Chat Completions 兼容接口；支持 **6 种专业风格**（默认 / 正式 / 口语 / 简洁 / 学术 / 技术）与 **术语表原生提示词直注**；非本地接口强制 HTTPS，`llm_api_key` 走 DPAPI 加密且不随设置导出，`llm_base_url` 纳入导入安全确认。
+- **翻译记忆库与 TMX 1.4b 互通（`tm_store.py`）**：新增线程安全 SQLite 翻译记忆库（`tm.db`），支持精确匹配与 Trigram 加速模糊匹配（可调阈值），支持 CAT 行业标准 **TMX 1.4b** 导入 / 导出（兼容 Trados / MemoQ / OmegaT / Phrase）。
+- **自动化翻译 QA 质检（`qa_checker.py`）**：自动检测译文中的占位符（`{var}`、`%s`、`{{key}}`、`$ENV`）、网址、邮箱、数字/百分比、HTML/XML 标签、行内代码、术语表合规性与异常长度比。
+- **专业命令行接口 CLI（`cli.py`）**：支持 `--translate`、`--stdin` 管道、`--file`（`.txt`/`.md`/`.srt`/`.docx`/`.pdf`，可选 `--bilingual` 与 `--qa`）、`--compare` 多引擎并行对照、`--tm-export`/`--tm-import`、`--glossary-export`/`--glossary-import`、`--json`、`--diagnostics` 与 `--selftest`。
+- **术语表专业增强（`glossary.py`）**：支持可选英文整词边界（`whole_word`）与忽略大小写（`case_insensitive`）匹配，新增 Excel 兼容的 CSV / TSV 导入导出。
+- **脱敏轮转日志与工程化治理（`app_logging.py`）**：新增 2 MB × 3 轮转日志（自动脱敏 Bearer Token、API Key、代理密码、授权码）；清理源码包中误提交的 19 MB 旧版安装包二进制；新增 `.gitignore`、`.gitattributes`、`.github/workflows/ci.yml` 与 `ARCHITECTURE.md`；全部清单通过 `packaging/bump_version.py --check` 同步至 `3.0.0`。
+
 ## v2.15.9（2026-11-23）
 
 修图片识别读不出图、长词 / 长译文被裁掉。

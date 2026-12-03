@@ -1,4 +1,4 @@
-"""离线组件下载「取消卡住」的回归测试（2.15.9）。
+"""离线组件下载「取消卡住」的回归测试（3.0.0）。
 
 背景：2.15.6 里点「取消」后界面一直停在「正在取消…」：
   1. install() 先连查 4 个包的 PyPI JSON（每个最多 30 秒），全程不查 cancelled；
@@ -166,7 +166,7 @@ def test_fetch_into_stalled_read_times_out():
 
 
 def test_fetch_into_range_header_kept():
-    """续传时 Range 头必须还在（2.15.9 改 _open 签名时别丢了它）。"""
+    """续传时 Range 头必须还在（3.0.0 改 _open 签名时别丢了它）。"""
     orig = pd._open
     seen = {}
 
