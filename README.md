@@ -18,7 +18,7 @@ Free Windows installer is published on the [Releases page](https://github.com/en
 
 Free to download and use; source in this repository. No separate open-source license file yet.
 
-*Built with [Muse](https://muse.ai) by JEE LOOUD.*
+*Built with [Muse](https://muse.ai).*
 
 ---
 

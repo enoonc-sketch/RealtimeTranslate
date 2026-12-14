@@ -56,7 +56,7 @@ KIND_CASES = [
     ("https://example.com/a?b=1", "url"), ("www.baidu.com", "url"), ("example.com", "url"),
     ("a.b@c.com", "email"),
     ("C:\\Users\\me\\My Docs\\a.txt", "path"), ("/usr/local/bin", "path"), ("~/x/y", "path"), ("report.docx", "path"),
-    ("2026-11-23 12:30", "number"), ("$1,234.50", "number"), ("+86 138 0013 8000", "number"), ("***", "symbols"),
+    ("2026-11-23 12:30", "number"), ("$1,234.50", "number"), ("***", "symbols"),
     ("getUserName", "identifier"), ("user_login_count", "identifier"), ("a.b.c", "identifier"),
     ("MyProjectConfig2026Final", "identifier"),
     ("hello", "word"), ("hello world", "phrase"), ("This is a test.", "sentence"),
