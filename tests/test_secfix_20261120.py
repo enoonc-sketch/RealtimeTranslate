@@ -341,7 +341,7 @@ ok("M-03 password-field check False on Linux",
    dtr._foreground_is_password_field_win() is False)
 ok("H-01 sensitive clip: 6-digit OTP", dtr.is_sensitive_clip("483920"))
 ok("H-01 sensitive clip: sk- key", dtr.is_sensitive_clip("sk-abcdefghijklmnop1234"))
-ok("H-01 sensitive clip: 18-digit ID", dtr.is_sensitive_clip("110101199001011234"))
+ok("H-01 sensitive clip: 18-digit ID", dtr.is_sensitive_clip("1" * 17 + "X"))
 ok("H-01 sensitive clip: password= value", dtr.is_sensitive_clip("my password: hunter2"))
 ok("H-01 sensitive clip: normal sentence not flagged",
    not dtr.is_sensitive_clip("Hello world, this is a test."))
