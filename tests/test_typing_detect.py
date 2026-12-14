@@ -142,7 +142,7 @@ def test_sensitive_suppression():
     assert feed_text(b, "123456 ", clock) == []
     b = td.TypingBuffer(now_fn=clock.now)
     assert feed_text(b, "sk-abcdefghijklmnopqrst ", clock) == []
-    assert td.is_sensitive_text("110101199001011234")
+    assert td.is_sensitive_text("1" * 17 + "X")
     assert not td.is_sensitive_text("hello")
 
 
