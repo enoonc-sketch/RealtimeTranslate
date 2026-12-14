@@ -1,3 +1,29 @@
+# RealtimeTranslate — Desktop translation workbench for Windows
+
+Translate anywhere on your desktop: type-to-translate, global-hotkey word capture, clipboard watch, whole-window and screenshot OCR translation, and document/subtitle translation (txt/md/srt/docx/pdf), with online and offline engines.
+
+**New in 3.0:** an LLM engine (OpenAI, DeepSeek, Qwen, GLM, OpenRouter, Ollama; six styles; your key stored DPAPI-encrypted), SQLite translation memory with TMX 1.4b import/export (Trados/MemoQ/OmegaT compatible), automated QA checks (placeholders, numbers, URLs, tags, terminology), and a full CLI with JSON output. Plus glossary (CSV/TSV), text-to-speech, history, and 18 animated desktop pets.
+
+## Download
+
+Free Windows installer is published on the [Releases page](https://github.com/enoonc-sketch/RealtimeTranslate/releases) — v3.0.0 is the current version. A paid edition is coming soon.
+
+> ⚠️ The installer is **not code-signed yet**, so Windows SmartScreen may warn on first run ("Windows protected your PC" → *More info* → *Run anyway*). Verify your download against the published SHA-256:
+>
+> - `RealtimeTranslate-3.0.0-Setup.exe` — `24578dc9b2eaa222d492c0d6a62c8d973b972aaaa6c2bd9c5be58db2617c9522`
+
+**Requirements:** Windows 10/11 (64-bit). Python-based; no account needed, bring your own API keys for online/LLM engines.
+
+## License
+
+Free to download and use; source in this repository. No separate open-source license file yet.
+
+*Built with [Muse](https://muse.ai) by JEE LOOUD.*
+
+---
+
+<!-- Original Chinese documentation below / 以下为原中文说明 -->
+
 # 实时翻译 RealtimeTranslate Pro v3.0.0
 
 专业级桌面 + 命令行翻译工作台（Windows / macOS / Linux）：AI (LLM) 翻译、多引擎对照、翻译记忆库 (TMX 1.4b)、自动化 QA 质检、文档/字幕/OCR 翻译、离线引擎与 CLI 自动化。
