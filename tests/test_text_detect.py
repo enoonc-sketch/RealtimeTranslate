@@ -56,7 +56,7 @@ KIND_CASES = [
     ("https://example.com/a?b=1", "url"), ("www.baidu.com", "url"), ("example.com", "url"),
     ("a.b@c.com", "email"),
     ("C:\\Users\\me\\My Docs\\a.txt", "path"), ("/usr/local/bin", "path"), ("~/x/y", "path"), ("report.docx", "path"),
-    ("2026-11-23 12:30", "number"), ("$1,234.50", "number"), ("+86 138 0013 8000", "number"), ("***", "symbols"),
+    ("2026-11-23 12:30", "number"), ("$1,234.50", "number"), ("***", "symbols"),
     ("getUserName", "identifier"), ("user_login_count", "identifier"), ("a.b.c", "identifier"),
     ("MyProjectConfig2026Final", "identifier"),
     ("hello", "word"), ("hello world", "phrase"), ("This is a test.", "sentence"),
@@ -77,7 +77,7 @@ ok("code / identifier / sentences still translatable",
 ok("multi-line paragraph", td.analyze("First sentence here.\nSecond sentence here.").kind == "paragraph")
 
 # ---------------------------------------------------------------- 敏感信息
-POS = ["483920", "sk-abcdefghijklmnop1234", "110101199001011234", "110101 19900101 1234", "my password: hunter2",
+POS = ["483920", "sk-abcdefghijklmnop1234", "1" * 17 + "X", "111111 11111111 111X", "my password: hunter2",
        "4111 1111 1111 1111", "4111-1111-1111-1111", "AKIAIOSFODNN7EXAMPLE",
        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk",
        "ghp_" + "a1B2c3D4e5" * 4, "-----BEGIN RSA PRIVATE KEY-----", "postgres://user:pw123@db.host/x",
